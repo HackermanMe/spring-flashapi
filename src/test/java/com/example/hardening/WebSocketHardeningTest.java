@@ -1,5 +1,6 @@
 package com.example.hardening;
 
+import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
 import io.github.hackermanme.flashapi.tenant.ScopeResolver;
 import io.github.hackermanme.flashapi.tenant.Scopes;
 import org.junit.jupiter.api.Test;
@@ -29,8 +30,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         properties = "spring.datasource.url=jdbc:h2:mem:hardeningws;DB_CLOSE_DELAY=-1")
 class WebSocketHardeningTest {
 
+    private static final List<String> EVENTS = new CopyOnWriteArrayList<>();
+
     @TestConfiguration
     static class Sites {
+        @Bean
+        FlashEventBroadcaster broken() {
+            return (entity, type, data) -> {
+                throw new IllegalStateException("down");
+            };
+        }
+
+        @Bean
+        FlashEventBroadcaster ownEvents() {
+            return (entity, type, data) -> EVENTS.add(entity + " " + type);
+        }
+
         @Bean
         ScopeResolver sites() {
             return request -> {
@@ -117,6 +132,33 @@ class WebSocketHardeningTest {
         assertThat(n).anyMatch(m -> m.contains("ws-visit"));
         assertThat(s).noneMatch(m -> m.contains("ws-visit"));
         assertThat(none).noneMatch(m -> m.contains("ws-visit"));
+    }
+
+    @Test
+    void theBroadcastersOfTheApplicationHearAboutEventsToo() throws Exception {
+        post("/api/visits", "{\"label\":\"heard\"}", "X-Site", "east");
+
+        assertThat(EVENTS).contains("Visit ENTITY_CREATED");
+    }
+
+    @Test
+    void simultaneousEventsAreAllDelivered() throws Exception {
+        WebSocketHttpHeaders west = new WebSocketHttpHeaders();
+        west.add("X-Site", "west");
+        List<String> received = subscribe(west);
+        Thread.sleep(300);
+
+        try (var clients = java.util.concurrent.Executors.newFixedThreadPool(16)) {
+            for (int i = 0; i < 200; i++) {
+                clients.submit(() -> {
+                    post("/api/visits", "{\"label\":\"crowd\"}", "X-Site", "west");
+                    return null;
+                });
+            }
+        }
+        for (int i = 0; i < 50 && received.size() < 200; i++) Thread.sleep(100);
+
+        assertThat(received).hasSize(200);
     }
 
     @Test

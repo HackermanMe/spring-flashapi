@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.controller;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
 import io.github.hackermanme.flashapi.bulk.BulkResult;
 import io.github.hackermanme.flashapi.bulk.BulkHandler;
 import io.github.hackermanme.flashapi.bulk.BulkResponse;
@@ -150,6 +153,14 @@ public final class FlashController {
         return (scopes.unrestricted() ? "*" : new TreeSet<>(scopes.values()).toString()) + "|" + key;
     }
 
+    /** Encoded, so that a value containing "=" and "," cannot pass for another set of filters. */
+    private static String filterKey(Map<String, String> filters) {
+        return new TreeMap<>(filters).entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
+                        + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&", "{", "}"));
+    }
+
     @SuppressWarnings("unchecked")
     public ResponseEntity<Map<String, Object>> list(Map<String, String> params) {
         if (!metadata.isOperationAllowed(CrudOperation.LIST)) {
@@ -166,7 +177,7 @@ public final class FlashController {
 
         mutable.keySet().removeIf(key -> !relationExpander.canFilter(metadata, key));
 
-        String cacheKey = cacheKey("list:" + page + ":" + size + ":" + sortParam + ":" + mutable);
+        String cacheKey = cacheKey("list:" + page + ":" + size + ":" + sortParam + ":" + filterKey(mutable));
         if (expandFields.isEmpty() && selectedFields.isEmpty()) {
             Object cached = cacheManager.getFromCache(metadata, cacheKey);
             if (cached != null) {

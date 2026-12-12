@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.controller;
 
+import java.util.Optional;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -98,18 +99,15 @@ public final class RequestGate {
     }
 
     private void requireRate(EntityMetadata meta, HttpServletRequest request, HttpServletResponse response) {
-        // X-Forwarded-For is client-controlled; behind a proxy set server.forward-headers-strategy
-        String client = request.getRemoteAddr();
-        boolean allowed = rateLimiter.isAllowed(meta, client);
-        int remaining = allowed ? rateLimiter.getRemainingRequests(meta, client) : 0;
-        if (remaining >= 0) {
-            response.setIntHeader("X-RateLimit-Limit", meta.rateLimitRequests());
-            response.setIntHeader("X-RateLimit-Remaining", remaining);
-            response.setIntHeader("X-RateLimit-Reset", meta.rateLimitWindow());
-        }
-        if (!allowed) {
-            response.setIntHeader("Retry-After", meta.rateLimitWindow());
-            throw new FlashApiException(ErrorCode.RATE_LIMITED).with("retryAfter", meta.rateLimitWindow());
+        Optional<FlashRateLimiter.Decision> limited = rateLimiter.check(meta, request);
+        if (limited.isEmpty()) return;
+        FlashRateLimiter.Decision decision = limited.get();
+        response.setIntHeader("X-RateLimit-Limit", meta.rateLimitRequests());
+        response.setIntHeader("X-RateLimit-Remaining", decision.remaining());
+        response.setIntHeader("X-RateLimit-Reset", decision.resetSeconds());
+        if (!decision.allowed()) {
+            response.setIntHeader("Retry-After", decision.resetSeconds());
+            throw new FlashApiException(ErrorCode.RATE_LIMITED).with("retryAfter", decision.resetSeconds());
         }
     }
 }

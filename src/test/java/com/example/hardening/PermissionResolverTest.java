@@ -1,5 +1,6 @@
 package com.example.hardening;
 
+import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.security.PermissionResolver;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +36,8 @@ class PermissionResolverTest {
             return principal -> {
                 CALLS.incrementAndGet();
                 if ("mallory".equals(principal.getName())) throw new IllegalStateException("directory down");
-                return GRANTS.getOrDefault(principal.getName(), List.of());
+                return GRANTS.getOrDefault(principal.getName() + "@" + TenantContext.get(),
+                        GRANTS.getOrDefault(principal.getName(), List.of()));
             };
         }
     }
@@ -79,6 +81,14 @@ class PermissionResolverTest {
     @Test
     void aFailingResolverDeniesAccess() throws Exception {
         assertThat(status(get("/api/payrolls"), "mallory", "ADMIN")).isEqualTo(403);
+    }
+
+    @Test
+    void anAnswerGivenInOneTenantIsNotReusedInAnother() throws Exception {
+        GRANTS.put("consultant@own", List.of("ADMIN"));
+
+        assertThat(status(get("/api/payrolls").header("X-Tenant-Id", "own"), "consultant")).isEqualTo(200);
+        assertThat(status(get("/api/payrolls").header("X-Tenant-Id", "client"), "consultant")).isEqualTo(403);
     }
 
     @Test

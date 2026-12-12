@@ -401,4 +401,16 @@ class HardeningTest {
         assertThat(jdbc.queryForList("SELECT CAST(request_body AS VARCHAR) FROM flash_idempotency_keys", String.class))
                 .noneMatch(stored -> stored != null && stored.contains("s3cret-value"));
     }
+
+    @Test
+    void cachedListsAreNotMixedUpWhenAFilterLooksLikeTwo() throws Exception {
+        String created = mvc.perform(post("/api/settings").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"twin\"}")).andReturn().getResponse().getContentAsString();
+        String id = created.replaceAll(".*\"id\":(\\d+).*", "$1");
+
+        mvc.perform(get("/api/settings").param("name", "twin").param("id", id))
+                .andExpect(jsonPath("$.meta.totalElements").value(1));
+        mvc.perform(get("/api/settings").param("name", "twin, id=" + id))
+                .andExpect(jsonPath("$.meta.totalElements").value(0));
+    }
 }

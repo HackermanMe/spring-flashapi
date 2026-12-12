@@ -85,6 +85,16 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.scope.claim` | String | `data_scopes` | Token claim listing the allowed `scopeField` values |
 | `flashapi.permissions.cache-seconds` | int | `30` | How long a `PermissionResolver` answer is reused (see security.md) |
 
+### Several instances
+
+See [scaling.md](scaling.md).
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `flashapi.rate-limit.store` | enum | `memory` | `memory`, `jdbc` or `redis` |
+| `flashapi.idempotency.store` | enum | `jpa` | `jpa` or `redis` |
+| `flashapi.websocket.relay` | enum | `none` | `none` or `redis` |
+
 ### Feature switches
 
 Everything below is on unless stated otherwise. Switching a feature off removes its endpoints, for every entity, from the API and the OpenAPI document.

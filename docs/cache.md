@@ -312,7 +312,7 @@ public class Order { }
 
 **Q: What happens if I create/update/delete while the cache is active?**
 
-The entire cache for that entity is evicted immediately. The next GET rebuilds the cache from the database. No stale data is ever served.
+The entire cache for that entity is evicted immediately. The next GET rebuilds the cache from the database. A read that was already running during the write can still store the previous value: `cacheTtl` bounds how long it lives.
 
 **Q: Does `?expand` work with cache?**
 
@@ -320,7 +320,7 @@ No. Requests with `?expand` bypass the cache entirely (both read and write). Exp
 
 **Q: Is the cache shared across JVM instances?**
 
-Depends on your provider. Simple and Caffeine are per-JVM. Redis is shared across all instances.
+Depends on your provider. Simple and Caffeine are per-JVM. Redis is shared across all instances (see [scaling.md](scaling.md)).
 
 **Q: What if I want different TTLs per entity?**
 

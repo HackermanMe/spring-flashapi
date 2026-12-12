@@ -10,6 +10,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+
     steps:
       - uses: actions/checkout@v4
 
@@ -22,3 +28,5 @@ jobs:
 
       - name: Build and test
         run: mvn verify --batch-mode --no-transfer-progress
+        env:
+          FLASHAPI_TEST_REDIS: localhost:6379

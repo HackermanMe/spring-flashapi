@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.idempotency;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.exception.ProblemWriter;
 import org.springframework.context.MessageSource;
@@ -27,7 +28,6 @@ import java.util.concurrent.TimeUnit;
 @ConditionalOnProperty(prefix = "flashapi.idempotency", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(IdempotencyProperties.class)
 @EnableScheduling
-@AutoConfigurationPackage(basePackageClasses = IdempotencyRecord.class)
 public class IdempotencyAutoConfiguration implements WebMvcConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(IdempotencyAutoConfiguration.class);
@@ -44,14 +44,28 @@ public class IdempotencyAutoConfiguration implements WebMvcConfigurer {
             properties.getTtlHours(), properties.getCleanupIntervalHours());
     }
 
+    /** Apart, so that the table only exists in the applications that use it. Only processed with the outer class. */
+    @ConditionalOnProperty(name = "flashapi.idempotency.store", havingValue = "jpa", matchIfMissing = true)
+    @AutoConfigurationPackage(basePackageClasses = IdempotencyRecord.class)
+    static class JpaStoreConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(IdempotencyStore.class)
+        JpaIdempotencyStore flashJpaIdempotencyStore(EntityManager entityManager) {
+            // built here: the application's repository scan does not cover this package
+            return new JpaIdempotencyStore(
+                    new JpaRepositoryFactory(entityManager).getRepository(IdempotencyRepository.class));
+        }
+    }
+
     @Bean
-    public IdempotencyService idempotencyService(EntityManager entityManager,
-                                                 ObjectMapper objectMapper,
+    public IdempotencyService idempotencyService(ObjectProvider<IdempotencyStore> store, ObjectMapper objectMapper,
                                                  IdempotencyProperties properties) {
-        // built here: the application's repository scan does not cover this package
-        IdempotencyRepository repository =
-                new JpaRepositoryFactory(entityManager).getRepository(IdempotencyRepository.class);
-        return new IdempotencyService(repository, objectMapper, properties);
+        return new IdempotencyService(store.getIfAvailable(() -> {
+            throw new IllegalStateException("FlashAPI: flashapi.idempotency.store="
+                    + properties.getStore().name().toLowerCase(java.util.Locale.ROOT)
+                    + " needs spring-boot-starter-data-redis");
+        }), objectMapper, properties);
     }
 
     @Bean

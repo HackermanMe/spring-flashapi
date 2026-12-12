@@ -1,6 +1,6 @@
 # Rate Limiting
 
-FlashAPI includes built-in per-IP rate limiting using an in-memory token bucket algorithm. No additional dependencies required.
+FlashAPI includes built-in per-IP rate limiting counted in memory. No additional dependencies required.
 
 ## Quick Start
 
@@ -12,15 +12,13 @@ public class Product {
 }
 ```
 
-All endpoints for this entity (`GET /api/products`, `GET /api/products/{id}`, `POST`, `PUT`, `DELETE`, bulk, export) are rate-limited under the same bucket.
+All endpoints for this entity (`GET /api/products`, `GET /api/products/{id}`, `POST`, `PUT`, `DELETE`, bulk, export) share the same limit.
 
 ## How It Works
 
-- Each client IP gets an independent `TokenBucket` per entity path.
-- The bucket starts full (`rateLimitRequests` tokens) and decrements by 1 on each request.
-- When the bucket is empty, the request receives HTTP `429 Too Many Requests`.
-- The bucket refills completely when the window elapses (sliding window reset).
-- Thread-safe: uses `ConcurrentHashMap` + `AtomicLong` with CAS -- zero allocation on the hot path after warmup.
+- The first request of a client opens a window of `rateLimitWindow` seconds for this entity.
+- The requests of the window are counted. Above `rateLimitRequests`, they receive HTTP `429 Too Many Requests`.
+- When the window ends, the count starts again from zero.
 
 ## Response Headers
 
@@ -56,7 +54,7 @@ Content-Type: application/problem+json
 }
 ```
 
-The `Retry-After` value equals `rateLimitWindow` in seconds.
+`Retry-After` is the number of seconds left before the window ends.
 
 ## Annotation Reference
 
@@ -113,105 +111,38 @@ curl -v http://localhost:8080/api/products 2>&1 | grep -E "< HTTP|Retry-After"
 # < Retry-After: 60
 ```
 
-## Custom Rate Limiter
+## Limiting by User Instead of Address
 
-The `FlashRateLimiter` bean is registered with `@ConditionalOnMissingBean`. Define your own bean to override:
-
-```java
-@Bean
-public FlashRateLimiter flashRateLimiter() {
-    return new MyCustomRateLimiter();
-}
-```
-
-Your implementation must provide:
+Extend `FlashRateLimiter` and say who a request is counted for. Returning null means no limit:
 
 ```java
-public boolean isAllowed(EntityMetadata meta, String clientIp);
-public int getRemainingRequests(EntityMetadata meta, String clientIp);
-public void cleanup();
-```
+@Component
+public class UserRateLimiter extends FlashRateLimiter {
 
-## Distributed Rate Limiting (Redis-backed)
-
-The default implementation is in-memory (per-JVM). In a clustered environment, each instance maintains its own bucket -- meaning N instances effectively multiply the allowed rate by N.
-
-For true distributed rate limiting, implement a Redis-backed `FlashRateLimiter`:
-
-```java
-@Bean
-public FlashRateLimiter flashRateLimiter(StringRedisTemplate redis) {
-    return new RedisFlashRateLimiter(redis);
-}
-```
-
-```java
-public class RedisFlashRateLimiter extends FlashRateLimiter {
-
-    private final StringRedisTemplate redis;
-
-    public RedisFlashRateLimiter(StringRedisTemplate redis) {
-        this.redis = redis;
+    public UserRateLimiter(RateLimitStore store) {
+        super(store); // or super(), to count in memory
     }
 
     @Override
-    public boolean isAllowed(EntityMetadata meta, String clientIp) {
-        if (!meta.rateLimitEnabled()) return true;
-
-        String key = "flashapi:ratelimit:" + meta.path() + ":" + clientIp;
-        Long count = redis.opsForValue().increment(key);
-
-        if (count == 1) {
-            redis.expire(key, Duration.ofSeconds(meta.rateLimitWindow()));
-        }
-
-        return count <= meta.rateLimitRequests();
-    }
-
-    @Override
-    public int getRemainingRequests(EntityMetadata meta, String clientIp) {
-        if (!meta.rateLimitEnabled()) return -1;
-
-        String key = "flashapi:ratelimit:" + meta.path() + ":" + clientIp;
-        String val = redis.opsForValue().get(key);
-        int used = val != null ? Integer.parseInt(val) : 0;
-        return Math.max(0, meta.rateLimitRequests() - used);
-    }
-
-    @Override
-    public void cleanup() {
-        // Redis TTL handles expiry automatically -- no-op
+    protected String clientOf(HttpServletRequest request) {
+        if (request.isUserInRole("PARTNER")) return null;
+        Principal user = request.getUserPrincipal();
+        return user != null ? user.getName() : super.clientOf(request);
     }
 }
 ```
 
-Required dependency:
+## Several Instances
 
-```xml
-<dependency>
-    <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-data-redis</artifactId>
-</dependency>
-```
-
-### Redis configuration
-
-#### application.yml
-
-```yaml
-spring:
-  data:
-    redis:
-      host: localhost
-      port: 6379
-```
-
-#### application.properties
+By default each instance counts on its own, so N instances allow N times the limit. Count in Redis or in the database instead:
 
 ```properties
-spring.data.redis.host=localhost
-spring.data.redis.port=6379
+flashapi.rate-limit.store=redis
+# or
+flashapi.rate-limit.store=jdbc
 ```
+
+See [scaling.md](scaling.md). When the store does not answer, requests are let through and a warning is logged.
 
 ## Testing Rate Limits
 
@@ -241,8 +172,7 @@ class RateLimitTest {
                .andExpect(status().isTooManyRequests())
                .andExpect(jsonPath("$.error").value("Rate limit exceeded"))
                .andExpect(jsonPath("$.status").value(429))
-               .andExpect(jsonPath("$.retryAfter").value(60))
-               .andExpect(header().string("Retry-After", "60"))
+               .andExpect(header().exists("Retry-After"))
                .andExpect(header().string("X-RateLimit-Remaining", "0"));
     }
 }
@@ -251,42 +181,13 @@ class RateLimitTest {
 ### Testing with different IPs
 
 ```java
-@Test
-void rateLimitIsPerIp() throws Exception {
-    // Exhaust limit for IP-A
-    for (int i = 0; i < 3; i++) {
-        mockMvc.perform(get("/api/products")
-                .header("X-Forwarded-For", "10.0.0.1"))
-               .andExpect(status().isOk());
-    }
-
-    // IP-A is now blocked
-    mockMvc.perform(get("/api/products")
-            .header("X-Forwarded-For", "10.0.0.1"))
-           .andExpect(status().isTooManyRequests());
-
-    // IP-B still has full quota
-    mockMvc.perform(get("/api/products")
-            .header("X-Forwarded-For", "10.0.0.2"))
-           .andExpect(status().isOk());
-}
+mockMvc.perform(get("/api/products").with(request -> {
+    request.setRemoteAddr("10.0.0.1");
+    return request;
+}));
 ```
 
-### Resetting between tests
-
-The in-memory rate limiter retains state across tests in the same context. Inject and reset:
-
-```java
-@Autowired
-private FlashRateLimiter rateLimiter;
-
-@BeforeEach
-void resetLimits() {
-    rateLimiter.cleanup();
-}
-```
-
-Or use `@DirtiesContext` on rate-limit tests to get a fresh context.
+Counts are kept between the tests of a same context. Use a different address in each test, or `@DirtiesContext`.
 
 ## Rate Limiting and Load Balancers
 
@@ -303,35 +204,19 @@ Tomcat then only accepts them from trusted (private network) proxies, adjustable
 ```nginx
 proxy_set_header X-Forwarded-For $remote_addr;
 ```
-## Bucket Cleanup
-
-Expired buckets are cleaned up lazily (only removed when checked). For long-running applications with many unique client IPs, schedule periodic cleanup:
-
-```java
-@Scheduled(fixedRate = 300_000) // every 5 minutes
-public void cleanupRateLimiter() {
-    flashRateLimiter.cleanup();
-}
-```
-
-A bucket is considered expired when `now - windowStart > windowMillis * 2` (double the window duration as grace period).
-
 ## FAQ
 
 **Q: Does rate limiting apply to bulk endpoints?**
-A: Yes. A single bulk request consumes one token, same as any other request. If you bulk-create 100 items, that counts as 1 request against the limit.
+A: Yes. A single bulk request counts as one request. If you bulk-create 100 items, that counts as 1 request against the limit.
 
 **Q: Can I rate-limit by user ID instead of IP?**
-A: Not out of the box. Provide a custom `FlashRateLimiter` that extracts the user identity from the `SecurityContext` or a request header.
-
-**Q: What happens to in-flight requests when the bucket resets?**
-A: The window resets atomically (`tokens.set(maxTokens)`). Requests arriving after the reset immediately get a full bucket. There is no partial refill.
+A: Yes, see [Limiting by User Instead of Address](#limiting-by-user-instead-of-address).
 
 **Q: Does the rate limiter count failed requests (404, 500)?**
-A: The token is consumed before the handler executes. All requests -- successful or not -- decrement the bucket.
+A: Yes. Requests are counted before they are executed, whatever the result.
 
 **Q: Can I set global rate limits instead of per-entity?**
 A: FlashAPI rate limiting is per-entity. For a global limit, use a servlet filter or Spring Cloud Gateway's built-in rate limiter upstream.
 
 **Q: Is there a way to whitelist certain IPs?**
-A: Not built-in. Implement a custom `FlashRateLimiter` that returns `true` for whitelisted IPs without consuming a token.
+A: Yes: return null for them in `clientOf`.

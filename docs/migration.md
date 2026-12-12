@@ -37,6 +37,9 @@ See [error-handling.md](error-handling.md).
 #### 3. Java API
 
 - `OwnershipException`, `BulkLimitExceededException`, `ExportUnavailableException` and `FlashValidationHandler` are gone: catch `FlashApiException` and read its `code()`.
+- `FlashRateLimiter` has a single method to call, `check`. `isAllowed`, `getRemainingRequests` and `cleanup` are gone. It can now be extended (see rate-limiting.md).
+- `IdempotencyService` takes an `IdempotencyStore` instead of a repository.
+- A `FlashEventBroadcaster` bean is now called. Before, it made every event disappear when WebSocket was enabled.
 - The constructors of `RequestGate`, `BulkHandler`, `FlashExceptionHandler`, `ExportHandler`, `RelationExpander`, `FeatureGuardHandler` and `FlashWebSocketConfig` changed.
 
 #### 4. Audit table

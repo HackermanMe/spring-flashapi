@@ -40,7 +40,8 @@ class RateLimitIntegrationTest {
         mvc.perform(get("/api/rateLimitedItems"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error").value("Rate limit exceeded"))
-                .andExpect(jsonPath("$.retryAfter").value(60));
+                .andExpect(jsonPath("$.retryAfter").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.greaterThan(50), org.hamcrest.Matchers.lessThanOrEqualTo(60))));
     }
 
     @Test

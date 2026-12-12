@@ -40,10 +40,15 @@ class IdempotencyTest {
         }
 
         @Bean
-        public IdempotencyService idempotencyService(IdempotencyRepository repository,
+        public IdempotencyStore idempotencyStore(IdempotencyRepository repository) {
+            return new JpaIdempotencyStore(repository);
+        }
+
+        @Bean
+        public IdempotencyService idempotencyService(IdempotencyStore store,
                                                      ObjectMapper objectMapper,
                                                      IdempotencyProperties properties) {
-            return new IdempotencyService(repository, objectMapper, properties);
+            return new IdempotencyService(store, objectMapper, properties);
         }
     }
 

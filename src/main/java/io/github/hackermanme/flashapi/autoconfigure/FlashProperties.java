@@ -22,7 +22,7 @@ public class FlashProperties {
     private final ImportProperties importing = new ImportProperties();
     private Toggle crud = new Toggle();
     private Toggle cache = new Toggle();
-    private Toggle rateLimit = new Toggle();
+    private RateLimitProperties rateLimit = new RateLimitProperties();
     private boolean endpointsOnly = false;
     /** Header carrying the correlation id, empty to leave requests alone. */
     private String correlationHeader = "X-Correlation-Id";
@@ -61,8 +61,8 @@ public class FlashProperties {
     public void setCrud(Toggle crud) { this.crud = crud; }
     public Toggle getCache() { return cache; }
     public void setCache(Toggle cache) { this.cache = cache; }
-    public Toggle getRateLimit() { return rateLimit; }
-    public void setRateLimit(Toggle rateLimit) { this.rateLimit = rateLimit; }
+    public RateLimitProperties getRateLimit() { return rateLimit; }
+    public void setRateLimit(RateLimitProperties rateLimit) { this.rateLimit = rateLimit; }
 
     /** Only generate write endpoints backed by a {@code @FlashService} of the application. */
     public boolean isEndpointsOnly() { return endpointsOnly; }
@@ -112,6 +112,16 @@ public class FlashProperties {
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
+    public static class RateLimitProperties extends Toggle {
+        public enum Store { MEMORY, JDBC, REDIS }
+
+        /** Where requests are counted. Memory counts for each instance apart. */
+        private Store store = Store.MEMORY;
+
+        public Store getStore() { return store; }
+        public void setStore(Store store) { this.store = store; }
     }
 
     public static class ImportProperties {
@@ -301,9 +311,16 @@ public class FlashProperties {
     }
 
     public static class WebSocketProperties {
+        public enum Relay { NONE, REDIS }
+
         private boolean enabled = true;
+        /** How events reach the clients connected to the other instances. */
+        private Relay relay = Relay.NONE;
         /** Origins allowed to open a WebSocket. Empty means same origin only. */
         private List<String> allowedOrigins = new ArrayList<>();
+
+        public Relay getRelay() { return relay; }
+        public void setRelay(Relay relay) { this.relay = relay; }
 
         public List<String> getAllowedOrigins() { return allowedOrigins; }
         public void setAllowedOrigins(List<String> allowedOrigins) { this.allowedOrigins = allowedOrigins; }
