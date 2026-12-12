@@ -16,6 +16,8 @@ spring:
 
 flashapi:
   base-path: /api
+  tenant:
+    trust-header: true   # tests choose their tenant with the header
   default-page-size: 20
   max-page-size: 100
   audit:
