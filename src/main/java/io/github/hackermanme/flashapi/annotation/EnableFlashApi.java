@@ -1,7 +1,9 @@
 package io.github.hackermanme.flashapi.annotation;
 
 import io.github.hackermanme.flashapi.autoconfigure.FlashAutoConfiguration;
+import org.springframework.context.annotation.DeferredImportSelector;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.type.AnnotationMetadata;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -14,7 +16,7 @@ import java.lang.annotation.Target;
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@Import(FlashAutoConfiguration.class)
+@Import(EnableFlashApi.Deferred.class)
 public @interface EnableFlashApi {
 
     /**
@@ -27,4 +29,12 @@ public @interface EnableFlashApi {
      * URL prefix for all generated endpoints.
      */
     String basePath() default "/api";
+
+    /** Imported after the application's own beans, so that they replace the defaults. */
+    class Deferred implements DeferredImportSelector {
+        @Override
+        public String[] selectImports(AnnotationMetadata importingClass) {
+            return new String[]{FlashAutoConfiguration.class.getName()};
+        }
+    }
 }
