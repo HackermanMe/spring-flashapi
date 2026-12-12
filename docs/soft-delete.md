@@ -347,6 +347,9 @@ POST /api/{entity-path}/{id}/restore
 
 ## Important Behaviors
 
+- A soft-deleted record cannot be updated (**404**) until it is restored.
+- Soft-deleted records do not count towards `maxRecords`; restoring one is refused (**403**) if the limit is reached.
+
 - The `deletedAt` field **must** exist on the entity class. If `softDelete = true` but the field is missing, FlashAPI throws a clear error at runtime:
   > `Entity Order has softDelete=true but no field named 'deletedAt'. Add: private Instant deletedAt;`
 - Soft-deleted entities are excluded from **all** queries by default, including filter queries, search queries, and count operations.

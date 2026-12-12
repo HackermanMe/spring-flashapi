@@ -18,7 +18,7 @@ Any `POST` (create) or `POST /bulk` (bulk create) that would exceed the limit re
 ## How It Works
 
 - The guard intercepts CREATE operations **before** they execute.
-- It counts existing records in the entity table using a `SELECT COUNT(*)` query.
+- It counts existing records in the entity table using a `SELECT COUNT(*)` query. Soft-deleted records are not counted, and restoring one is subject to the limit.
 - If the current count + items being created exceeds the limit, the operation is rejected.
 - READ, UPDATE, and DELETE operations are never guarded.
 

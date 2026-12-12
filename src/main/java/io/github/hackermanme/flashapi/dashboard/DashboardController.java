@@ -29,7 +29,6 @@ public final class DashboardController {
         String json = toJson(snapshot);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_JSON)
-                .header("Access-Control-Allow-Origin", "*")
                 .body(json);
     }
 
@@ -657,22 +656,26 @@ public final class DashboardController {
         try {
             Class<?> holderClass = Class.forName("org.springframework.security.core.context.SecurityContextHolder");
             Object context = holderClass.getMethod("getContext").invoke(null);
-            Object auth = context.getClass().getMethod("getAuthentication").invoke(context);
+            // methods are taken from the interfaces: implementation classes may not be accessible
+            Class<?> contextType = Class.forName("org.springframework.security.core.context.SecurityContext");
+            Class<?> authType = Class.forName("org.springframework.security.core.Authentication");
+            Class<?> authorityType = Class.forName("org.springframework.security.core.GrantedAuthority");
+            Object auth = contextType.getMethod("getAuthentication").invoke(context);
             if (auth == null) return false;
-            boolean authenticated = (boolean) auth.getClass().getMethod("isAuthenticated").invoke(auth);
+            boolean authenticated = (boolean) authType.getMethod("isAuthenticated").invoke(auth);
             if (!authenticated) return false;
-            Collection<?> authorities = (Collection<?>) auth.getClass().getMethod("getAuthorities").invoke(auth);
+            Collection<?> authorities = (Collection<?>) authType.getMethod("getAuthorities").invoke(auth);
             for (Object authority : authorities) {
-                String role = (String) authority.getClass().getMethod("getAuthority").invoke(authority);
+                String role = (String) authorityType.getMethod("getAuthority").invoke(authority);
                 if (role.equals("ROLE_" + requiredRole) || role.equals(requiredRole)) {
                     return true;
                 }
             }
             return false;
         } catch (ClassNotFoundException e) {
-            return true;
+            return true; // no Spring Security: documented development mode
         } catch (Exception e) {
-            return true;
+            return false;
         }
     }
 

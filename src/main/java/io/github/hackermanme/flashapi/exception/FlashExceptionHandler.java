@@ -51,6 +51,14 @@ public class FlashExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
 
+    @ExceptionHandler(OwnershipException.class)
+    public ResponseEntity<Map<String, Object>> handleOwnership(OwnershipException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", 403);
+        body.put("error", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
+
     @ExceptionHandler(BulkLimitExceededException.class)
     public ResponseEntity<Map<String, Object>> handleBulkLimit(BulkLimitExceededException ex) {
         Map<String, Object> body = new LinkedHashMap<>();

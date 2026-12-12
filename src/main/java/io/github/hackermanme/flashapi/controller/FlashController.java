@@ -3,6 +3,7 @@ package io.github.hackermanme.flashapi.controller;
 import io.github.hackermanme.flashapi.bulk.BulkHandler;
 import io.github.hackermanme.flashapi.bulk.BulkResponse;
 import io.github.hackermanme.flashapi.cache.FlashCacheManager;
+import io.github.hackermanme.flashapi.exception.OwnershipException;
 import io.github.hackermanme.flashapi.export.ExportFormat;
 import io.github.hackermanme.flashapi.export.ExportHandler;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
@@ -92,11 +93,26 @@ public final class FlashController {
                 .body(Map.of("error", metadata.entityName() + " not found", "status", 404));
     }
 
+    /** Without this, anyone could create records in another user's name or give theirs away. */
+    private void requireOwnAssignment(Map<String, Object> body) {
+        if (!metadata.hasOwnerField() || securityEvaluator == null) return;
+        String owner = metadata.ownerFieldName();
+        // the built-in service overwrites the current-user field itself
+        if (customService == null && owner.equals(metadata.currentUserFieldName())) return;
+        for (String key : List.of(owner, owner + "Id")) {
+            if (body.containsKey(key) && !securityEvaluator.mayAssignOwner(metadata, body.get(key))) {
+                throw new OwnershipException("You cannot assign a resource to another user");
+            }
+        }
+    }
+
     private Object createOne(Map<String, Object> body) {
+        requireOwnAssignment(body);
         return customService != null ? customService.create(body) : crudService.create(metadata, body);
     }
 
     private Optional<Object> updateOne(Object id, Map<String, Object> body) {
+        requireOwnAssignment(body);
         return customService != null
                 ? customService.update(id, body).map(e -> (Object) e)
                 : crudService.update(metadata, id, body);
@@ -111,7 +127,7 @@ public final class FlashController {
         ResponseEntity<Map<String, Object>> denied = denyUnlessOwner(id);
         if (denied == null) return true;
         if (denied.getStatusCode() == HttpStatus.NOT_FOUND) return false;
-        throw new SecurityException(String.valueOf(denied.getBody().get("error")));
+        throw new OwnershipException(String.valueOf(denied.getBody().get("error")));
     }
 
     private String cacheKey(String suffix) {

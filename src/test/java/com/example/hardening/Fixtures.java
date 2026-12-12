@@ -109,6 +109,15 @@ final class Fixtures {
         private String tenantId;
     }
 
+    @Entity(name = "Slot")
+    @FlashEntity(softDelete = true, maxRecords = 1)
+    public static class Slot {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String name;
+        private Instant deletedAt;
+    }
+
     @Entity(name = "Setting")
     @FlashEntity(cache = true, cacheTtl = 1)
     public static class Setting {

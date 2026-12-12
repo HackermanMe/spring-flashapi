@@ -26,6 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(classes = ConsumerApp.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:hardening;DB_CLOSE_DELAY=-1",
         "flashapi.idempotency.enabled=true",
+        "flashapi.dashboard.enabled=true",
+        "flashapi.health.enabled=true",
         "flashapi.default-page-size=2",
         "flashapi.max-page-size=3"
 })
@@ -266,6 +268,62 @@ class HardeningTest {
         Thread.sleep(1200);
 
         mvc.perform(get("/api/settings/" + id)).andExpect(jsonPath("$.data.name").value("new"));
+    }
+
+    // ---- soft delete ----
+
+    @Test
+    void softDeletedRecordCannotBeUpdated() throws Exception {
+        long id = create("/api/documents", "{\"name\":\"gone\"}", null, "del-a");
+        mvc.perform(delete("/api/documents/" + id).header("X-Tenant-Id", "del-a"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(json(put("/api/documents/" + id), "{\"name\":\"edited\"}").header("X-Tenant-Id", "del-a"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void softDeletedRecordsFreeTheirSlotAndRestoreRespectsTheLimit() throws Exception {
+        long first = create("/api/slots", "{\"name\":\"one\"}", null, null);
+        mvc.perform(delete("/api/slots/" + first)).andExpect(status().isNoContent());
+
+        create("/api/slots", "{\"name\":\"two\"}", null, null);
+        mvc.perform(post("/api/slots/" + first + "/restore")).andExpect(status().isForbidden());
+    }
+
+    // ---- owner assignment ----
+
+    @Test
+    void onlyAdminsCanAssignAnotherOwner() throws Exception {
+        String forBob = "{\"title\":\"planted\",\"ownerId\":\"bob\"}";
+        mvc.perform(json(post("/api/notes"), forBob).with(ALICE)).andExpect(status().isForbidden());
+        mvc.perform(json(post("/api/notes/bulk"), "[" + forBob + "]").with(ALICE))
+                .andExpect(jsonPath("$.meta.succeeded").value(0));
+
+        long mine = create("/api/notes", "{\"title\":\"kept\",\"ownerId\":\"alice\"}", ALICE, null);
+        mvc.perform(json(put("/api/notes/" + mine), "{\"ownerId\":\"bob\"}").with(ALICE))
+                .andExpect(status().isForbidden());
+
+        create("/api/notes", forBob, BOSS, null);
+    }
+
+    // ---- dashboard and health ----
+
+    @Test
+    void dashboardStaysClosedToNonAdminsWhateverTheAuthorityClass() throws Exception {
+        // a lambda authority cannot be read by reflection on its own class
+        var lambdaUser = user("eve").authorities((org.springframework.security.core.GrantedAuthority) () -> "ROLE_USER");
+
+        mvc.perform(get("/api/dashboard/metrics.json").with(lambdaUser)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/dashboard/metrics.json").with(BOSS))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    void healthEndpointsExistWhenEnabled() throws Exception {
+        mvc.perform(get("/health")).andExpect(status().isOk());
+        mvc.perform(get("/ready")).andExpect(status().isOk());
     }
 
     // ---- idempotency ----

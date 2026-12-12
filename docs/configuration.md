@@ -78,6 +78,7 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.default-page-size` | int | `20` | Default number of items per page |
 | `flashapi.max-page-size` | int | `100` | Maximum allowed page size (caps the `?size=` param) |
 | `flashapi.websocket.allowed-origins` | List | empty | Origins allowed to open the WebSocket (empty: same origin only) |
+| `flashapi.health.enabled` | boolean | `false` | Expose `/health` (liveness) and `/ready` (readiness, checks the database) |
 
 ### Audit
 
