@@ -106,6 +106,7 @@ implementation 'org.apache.poi:poi-ooxml:5.2.5'
 - **Dependency:** `net.sf.jasperreports:jasperreports` (optional, must be on classpath)
 - **Content-Type:** `application/pdf`
 - **Filename header:** `Content-Disposition: attachment; filename="{entity}_{timestamp}.pdf"`
+- The auto-generated page widens with the number of columns, so no column is cut off
 - Two modes:
   - **Auto-generated layout** — clean table generated dynamically from entity metadata
   - **Custom template** — your own `.jrxml` report with full JasperReports power

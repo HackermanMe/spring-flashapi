@@ -260,7 +260,7 @@ Webhook payloads include the `tenantId` field in `data` (if visible). Your recei
 
 ### With Soft Delete
 
-A soft delete fires a `DELETE` event. A restore does NOT fire a webhook (it's mapped to UPDATE internally, and `@FlashWebhook` checks the annotation's `events` list).
+No event is sent when the transaction rolls back. A soft delete fires a `DELETE` event. A restore does NOT fire a webhook (it's mapped to UPDATE internally, and `@FlashWebhook` checks the annotation's `events` list).
 
 ### With @FlashSecured
 
