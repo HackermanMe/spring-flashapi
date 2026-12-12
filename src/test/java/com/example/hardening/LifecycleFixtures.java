@@ -1,5 +1,6 @@
 package com.example.hardening;
 
+import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.annotation.FlashCounter;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
 import io.github.hackermanme.flashapi.annotation.FlashReadOnly;
@@ -37,6 +38,23 @@ final class LifecycleFixtures {
             if (!(entity instanceof Gizmo gizmo)) return;
             if ("reject".equals(gizmo.name)) throw new IllegalArgumentException("gizmo rejected");
             if ("forbidden".equals(gizmo.name)) throw new SecurityException("not your gizmo");
+        }
+    }
+
+    /** Uses the service that runs the hooks: the two beans depend on each other. */
+    @Component
+    public static class GizmoReader {
+        private final GenericCrudService service;
+
+        public GizmoReader(GenericCrudService service) {
+            this.service = service;
+        }
+
+        @FlashBeforeCreate
+        public void check(Object entity, HttpServletRequest request) {
+            if (entity instanceof Gizmo gizmo && service != null && "circular".equals(gizmo.name)) {
+                throw new IllegalArgumentException("gizmo refused by the circular hook");
+            }
         }
     }
 

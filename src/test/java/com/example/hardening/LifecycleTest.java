@@ -102,6 +102,11 @@ class LifecycleTest {
     }
 
     @Test
+    void hooksUsingTheServiceThatRunsThemAreNotForgotten() throws Exception {
+        send("/api/gizmos", "{\"name\":\"circular\"}").andExpect(status().isBadRequest());
+    }
+
+    @Test
     void countersFollowRestoreAndReassignment() throws Exception {
         long first = create("/api/posts", "{\"title\":\"first\"}");
         long second = create("/api/posts", "{\"title\":\"second\"}");

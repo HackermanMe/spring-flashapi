@@ -1,15 +1,15 @@
 package io.github.hackermanme.flashapi.hooks;
 
-import jakarta.annotation.PostConstruct;
+import org.springframework.aop.framework.autoproxy.AutoProxyUtils;
+import org.springframework.aop.scope.ScopedProxyUtils;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.aop.support.AopUtils;
-import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
-import org.springframework.core.type.filter.AnnotationTypeFilter;
-import org.springframework.stereotype.Component;
+import org.springframework.util.ClassUtils;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationTargetException;
@@ -23,9 +23,13 @@ import java.util.Map;
  * Registry that scans Spring beans for lifecycle hook methods.
  * Hooks are loaded once at startup and indexed by type for fast lookup.
  */
-public class HookRegistry {
+public class HookRegistry implements SmartInitializingSingleton {
 
     private static final Logger logger = LoggerFactory.getLogger(HookRegistry.class);
+
+    private static final List<Class<? extends Annotation>> HOOK_TYPES = List.of(
+            FlashBeforeCreate.class, FlashAfterCreate.class, FlashBeforeUpdate.class,
+            FlashAfterUpdate.class, FlashBeforeDelete.class, FlashAfterDelete.class);
 
     private final Map<Class<? extends Annotation>, List<EntityHook>> hooks = new HashMap<>();
     private final ApplicationContext applicationContext;
@@ -34,31 +38,21 @@ public class HookRegistry {
         this.applicationContext = applicationContext;
     }
 
-    @PostConstruct
-    private void scanHooks() {
-        String[] beanNames = applicationContext.getBeanDefinitionNames();
-
-        for (String beanName : beanNames) {
-            // Skip HookRegistry itself to avoid circular reference
-            if (beanName.equals("hookRegistry")) continue;
-
-            Object bean;
-            try {
-                bean = applicationContext.getBean(beanName);
-            } catch (Exception e) {
-                // Skip beans that can't be instantiated
-                continue;
-            }
-
-            // annotations live on the user class, not on the proxy Spring may wrap it in
-            Class<?> beanClass = AopUtils.getTargetClass(bean);
-            for (Method method : beanClass.getDeclaredMethods()) {
-                registerIfAnnotated(bean, method, FlashBeforeCreate.class);
-                registerIfAnnotated(bean, method, FlashAfterCreate.class);
-                registerIfAnnotated(bean, method, FlashBeforeUpdate.class);
-                registerIfAnnotated(bean, method, FlashAfterUpdate.class);
-                registerIfAnnotated(bean, method, FlashBeforeDelete.class);
-                registerIfAnnotated(bean, method, FlashAfterDelete.class);
+    /** Once every bean exists: a hook may itself depend on the services that run the hooks. */
+    @Override
+    public void afterSingletonsInstantiated() {
+        var beans = (ConfigurableListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
+        for (String beanName : applicationContext.getBeanDefinitionNames()) {
+            // a scoped hook is called through its proxy, which is a bean of its own
+            if (ScopedProxyUtils.isScopedTarget(beanName)) continue;
+            // the class behind a proxy, which carries the annotations
+            Class<?> type = AutoProxyUtils.determineTargetClass(beans, beanName);
+            if (type == null) continue;
+            for (Method method : ClassUtils.getUserClass(type).getDeclaredMethods()) {
+                for (Class<? extends Annotation> hookType : HOOK_TYPES) {
+                    // only now is the bean needed: if it cannot be created, starting without its rules is not an option
+                    if (method.isAnnotationPresent(hookType)) register(applicationContext.getBean(beanName), method, hookType);
+                }
             }
         }
 
@@ -72,11 +66,7 @@ public class HookRegistry {
         );
     }
 
-    private void registerIfAnnotated(Object bean, Method method, Class<? extends Annotation> annotationClass) {
-        if (!method.isAnnotationPresent(annotationClass)) {
-            return;
-        }
-
+    private void register(Object bean, Method method, Class<? extends Annotation> annotationClass) {
         // Validate signature: (Object entity, HttpServletRequest request)
         Class<?>[] paramTypes = method.getParameterTypes();
         if (paramTypes.length != 2 || paramTypes[0] != Object.class || paramTypes[1] != HttpServletRequest.class) {
