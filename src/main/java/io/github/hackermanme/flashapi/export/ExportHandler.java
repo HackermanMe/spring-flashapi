@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.Temporal;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,10 +68,9 @@ public final class ExportHandler {
     }
 
     /** Null when the file has been sent, otherwise the response to send. */
-    public ResponseEntity<?> export(EntityMetadata meta, ExportFormat format, Map<String, String> filters,
-                                    RowSource<Object> rows, String actor, HttpServletResponse response)
-            throws IOException {
-        List<ExportColumn<Object>> columns = meta.exportableFields().stream().map(ExportHandler::column).toList();
+    public ResponseEntity<?> export(EntityMetadata meta, List<ExportColumn<Object>> columns, ExportFormat format,
+                                    Map<String, String> filters, RowSource<Object> rows, String actor,
+                                    HttpServletResponse response) throws IOException {
         ExportTexts texts = texts();
         // data files keep the field names, documents show labels
         List<String> headers = columns.stream().map(column -> format == ExportFormat.PDF
@@ -172,7 +172,23 @@ public final class ExportHandler {
         return branding == null ? Branding.NONE : branding;
     }
 
-    private static ExportColumn<Object> column(FieldMetadata field) {
+    /** A file to fill in and import: the column names and nothing else. */
+    public ResponseEntity<?> template(String id, List<String> columns, ExportFormat format,
+                                      HttpServletResponse response) throws IOException {
+        if (format != ExportFormat.CSV && format != ExportFormat.XLSX) {
+            throw new IllegalArgumentException("Invalid 'format' parameter. Supported: csv, xlsx");
+        }
+        validateFormatAvailability(format);
+        var table = new ExportTable<>(id, id, columns.stream().map(name -> ExportColumn.text(name, row -> null)).toList(),
+                columns, Map.of(), row -> false, null, texts(), Branding.NONE);
+        var out = new Download(response, format.contentType(), id + "_template." + format.extension());
+        if (format == ExportFormat.CSV) CsvExporter.write(out, table, Collections.emptyIterator());
+        else ExcelExporter.write(out, table, Collections.emptyIterator());
+        response.flushBuffer();
+        return null;
+    }
+
+    public static ExportColumn<Object> column(FieldMetadata field) {
         return new ExportColumn<>(field.name(), typeOf(ClassUtils.resolvePrimitiveIfNecessary(field.type())), row -> {
             try {
                 return field.javaField().get(row);

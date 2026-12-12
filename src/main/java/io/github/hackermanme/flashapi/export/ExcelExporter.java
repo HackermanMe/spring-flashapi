@@ -128,6 +128,7 @@ final class ExcelExporter {
         switch (value) {
             case null -> cell.setBlank();
             case Long n when Math.abs(n) > MAX_EXACT -> cell.setCellValue(n.toString());
+            case BigDecimal n when n.stripTrailingZeros().precision() > 15 -> cell.setCellValue(n.toPlainString());
             case Number n -> cell.setCellValue(n.doubleValue());
             case Boolean b -> cell.setCellValue(b);
             default -> cell.setCellValue(value.toString());

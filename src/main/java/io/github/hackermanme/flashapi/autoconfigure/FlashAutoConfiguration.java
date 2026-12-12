@@ -13,7 +13,10 @@ import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.exception.FlashExceptionHandler;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
+import io.github.hackermanme.flashapi.controller.RequestGate;
 import io.github.hackermanme.flashapi.controller.RequestPartition;
+import io.github.hackermanme.flashapi.dataimport.ImportDataset;
+import io.github.hackermanme.flashapi.dataimport.ImportHandler;
 import io.github.hackermanme.flashapi.export.BrandingProvider;
 import io.github.hackermanme.flashapi.export.ExportDataset;
 import io.github.hackermanme.flashapi.export.ExportHandler;
@@ -179,6 +182,13 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public ImportHandler flashImportHandler(PlatformTransactionManager transactionManager) {
+        return new ImportHandler(properties.getImport().getMaxRows(), new TransactionTemplate(transactionManager),
+                entityManager, context);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     @ConditionalOnProperty(name = "flashapi.export.background.directory")
     public ExportJobs flashExportJobs(SecurityEvaluator securityEvaluator) {
         FlashProperties.BackgroundProperties background = properties.getExport().getBackground();
@@ -312,9 +322,10 @@ public class FlashAutoConfiguration {
                     + properties.getTenant().getHeaderName() + "' header.");
         }
         RequestPartition partition = new RequestPartition(forgeable ? null : tenantResolver, scopeResolver(entities));
+        RequestGate gate = new RequestGate(partition, securityEvaluator, rateLimiter, multiTenant);
         FlashRouteRegistrar registrar = new FlashRouteRegistrar(
                 handlerMapping, crudService, serviceResolver, exportHandler, bulkHandler,
-                relationExpander, cacheManager, rateLimiter, securityEvaluator, partition,
+                relationExpander, cacheManager, securityEvaluator, context.getBean(ImportHandler.class), gate,
                 featureGuardHandler, properties.getBasePath(),
                 properties.getDefaultPageSize(), properties.getMaxPageSize());
         registrar.registerAll(entities);
@@ -332,8 +343,17 @@ public class FlashAutoConfiguration {
             }
             if (!datasets.isEmpty()) {
                 registrar.registerExports(new ExportEndpoint(
-                        datasets, exportHandler, securityEvaluator, partition, multiTenant));
+                        datasets, exportHandler, securityEvaluator, gate));
             }
+        }
+
+        List<ImportDataset> imports = context.getBeanProvider(ImportDataset.class).orderedStream().toList();
+        if (properties.getImport().isEnabled() && !imports.isEmpty()) {
+            if (entities.stream().anyMatch(entity -> "imports".equals(entity.path()))) {
+                throw new IllegalStateException("FlashAPI: the path 'imports' is taken by an entity, "
+                        + "ImportDataset beans need it. Set another path on this entity.");
+            }
+            registrar.registerImports(imports);
         }
 
         log.info("FlashAPI: {} entities registered, endpoints available at {}/",

@@ -404,7 +404,8 @@ flashapi.websocket.enabled=true
 | [Getting Started](docs/getting-started.md) | Installation and first steps |
 | [Annotations](docs/annotations.md) | Full annotation reference |
 | [Custom Services](docs/custom-service.md) | Taking control of business logic |
-| [Export](docs/export.md) | CSV, Excel, and PDF export |
+| [Export](docs/export.md) | CSV, Excel, and PDF export, report datasets, background exports |
+| [Import](docs/import.md) | CSV and Excel import with template, dry run and error report |
 | [Bulk Operations](docs/bulk.md) | Batch create, update, delete |
 | [Relations & Expand](docs/relations.md) | Include related entities in responses, automatic FK resolution |
 | [Field Selection](docs/field-selection.md) | Sparse fieldsets with `?fields=` query parameter |

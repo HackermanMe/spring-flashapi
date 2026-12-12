@@ -19,6 +19,7 @@ public class FlashProperties {
     private SoftDeleteProperties softDelete = new SoftDeleteProperties();
     private ExportProperties export = new ExportProperties();
     private BulkProperties bulk = new BulkProperties();
+    private final ImportProperties importing = new ImportProperties();
     private Toggle crud = new Toggle();
     private Toggle cache = new Toggle();
     private Toggle rateLimit = new Toggle();
@@ -64,6 +65,7 @@ public class FlashProperties {
     /** Only generate write endpoints backed by a {@code @FlashService} of the application. */
     public boolean isEndpointsOnly() { return endpointsOnly; }
     public void setEndpointsOnly(boolean endpointsOnly) { this.endpointsOnly = endpointsOnly; }
+    public ImportProperties getImport() { return importing; }
     public BulkProperties getBulk() { return bulk; }
     public void setBulk(BulkProperties bulk) { this.bulk = bulk; }
 
@@ -105,6 +107,18 @@ public class FlashProperties {
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
+    public static class ImportProperties {
+        private boolean enabled = true;
+        /** Rows accepted in one file. */
+        private int maxRows = 10_000;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+
+        public int getMaxRows() { return maxRows; }
+        public void setMaxRows(int maxRows) { this.maxRows = maxRows; }
     }
 
     public static class BulkProperties {

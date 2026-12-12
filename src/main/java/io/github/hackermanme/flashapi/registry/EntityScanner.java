@@ -260,7 +260,9 @@ public final class EntityScanner {
                 webhookEnabled, webhookEvents, maxRecords,
                 features.getExport().isEnabled() && annotation.export(),
                 features.getBulk().isEnabled() && annotation.bulk(),
-                annotation.websocket()
+                annotation.websocket(),
+                features.getImport().isEnabled() && annotation.importable()
+                        && ops.contains(CrudOperation.CREATE)
         );
     }
 
