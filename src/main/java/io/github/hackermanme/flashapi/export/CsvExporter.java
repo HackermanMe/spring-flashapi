@@ -10,7 +10,7 @@ import java.util.Iterator;
 import java.util.List;
 
 /** Plain data: no totals, so that the file can be read back by a program. */
-final class CsvExporter {
+public final class CsvExporter {
 
     private CsvExporter() {}
 
@@ -28,7 +28,7 @@ final class CsvExporter {
         writer.flush();
     }
 
-    static void writeLine(Writer writer, List<String> cells) throws IOException {
+    public static void writeLine(Writer writer, List<String> cells) throws IOException {
         for (int i = 0; i < cells.size(); i++) {
             if (i > 0) writer.write(',');
             writer.write(escapeCsv(cells.get(i)));
@@ -36,15 +36,18 @@ final class CsvExporter {
         writer.write("\r\n");
     }
 
-    static String cellText(Object value) {
+    public static String cellText(Object value) {
         if (value == null) return "";
         String text = value.toString();
         // spreadsheets execute text starting with these characters as a formula
         return !(value instanceof Number) && startsLikeFormula(text) ? "'" + text : text;
     }
 
-    static boolean startsLikeFormula(String text) {
-        return !text.isEmpty() && "=+-@\t\r".indexOf(text.charAt(0)) >= 0;
+    /** Leading quotes do not count, so that an import can tell the one added above from the user's. */
+    public static boolean startsLikeFormula(String text) {
+        int start = 0;
+        while (start < text.length() && text.charAt(start) == '\'') start++;
+        return start < text.length() && "=+-@\t\r".indexOf(text.charAt(start)) >= 0;
     }
 
     private static String escapeCsv(String value) {

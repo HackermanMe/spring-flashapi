@@ -8,6 +8,7 @@ import io.github.hackermanme.flashapi.hooks.*;
 import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
+import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
 import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
@@ -518,19 +519,19 @@ public class GenericCrudService {
     private Predicate buildPredicate(CriteriaBuilder cb, Path<?> path,
                                      String op, String value, Class<?> type) {
         return switch (op) {
-            case "eq" -> cb.equal(path, convert(value, type));
-            case "neq" -> cb.notEqual(path, convert(value, type));
-            case "gt" -> cb.greaterThan((Path<Comparable>) path, (Comparable) convert(value, type));
-            case "gte" -> cb.greaterThanOrEqualTo((Path<Comparable>) path, (Comparable) convert(value, type));
-            case "lt" -> cb.lessThan((Path<Comparable>) path, (Comparable) convert(value, type));
-            case "lte" -> cb.lessThanOrEqualTo((Path<Comparable>) path, (Comparable) convert(value, type));
+            case "eq" -> cb.equal(path, ValueConverter.convert(value, type));
+            case "neq" -> cb.notEqual(path, ValueConverter.convert(value, type));
+            case "gt" -> cb.greaterThan((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
+            case "gte" -> cb.greaterThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
+            case "lt" -> cb.lessThan((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
+            case "lte" -> cb.lessThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
             case "contains" -> cb.like(cb.lower((Path<String>) path), "%" + value.toLowerCase() + "%");
             case "startswith" -> cb.like(cb.lower((Path<String>) path), value.toLowerCase() + "%");
             case "endswith" -> cb.like(cb.lower((Path<String>) path), "%" + value.toLowerCase());
             case "isnull" -> "true".equalsIgnoreCase(value) ? cb.isNull(path) : cb.isNotNull(path);
             case "in" -> {
                 String[] parts = value.split(",");
-                List<Object> values = Arrays.stream(parts).map(v -> convert(v.trim(), type)).toList();
+                List<Object> values = Arrays.stream(parts).map(v -> ValueConverter.convert(v.trim(), type)).toList();
                 yield path.in(values);
             }
             default -> null;
@@ -551,27 +552,6 @@ public class GenericCrudService {
     private static final Set<String> OPERATORS = Set.of(
             "eq", "neq", "gt", "gte", "lt", "lte",
             "contains", "startswith", "endswith", "isnull", "in");
-
-    private Object convert(String value, Class<?> type) {
-        if (type == String.class) return value;
-        if (type == Long.class || type == long.class) return Long.parseLong(value);
-        if (type == Integer.class || type == int.class) return Integer.parseInt(value);
-        if (type == Short.class || type == short.class) return Short.parseShort(value);
-        if (type == Double.class || type == double.class) return Double.parseDouble(value);
-        if (type == Float.class || type == float.class) return Float.parseFloat(value);
-        if (type == Boolean.class || type == boolean.class) return Boolean.parseBoolean(value);
-        if (type == java.util.UUID.class) return java.util.UUID.fromString(value);
-        if (type == java.time.LocalDate.class) return java.time.LocalDate.parse(value);
-        if (type == java.time.LocalDateTime.class) return java.time.LocalDateTime.parse(value);
-        if (type == java.time.LocalTime.class) return java.time.LocalTime.parse(value);
-        if (type == java.time.OffsetDateTime.class) return java.time.OffsetDateTime.parse(value);
-        if (type == java.time.ZonedDateTime.class) return java.time.ZonedDateTime.parse(value);
-        if (type == java.time.Instant.class) return java.time.Instant.parse(value);
-        if (type == java.math.BigDecimal.class) return new java.math.BigDecimal(value);
-        if (type == java.math.BigInteger.class) return new java.math.BigInteger(value);
-        if (type.isEnum()) return Enum.valueOf((Class<Enum>) type, value);
-        return value;
-    }
 
     private Object instantiate(EntityMetadata meta) {
         try {
@@ -623,6 +603,17 @@ public class GenericCrudService {
         }
     }
 
+    /** Id of the related record, without loading it. */
+    public Object relatedId(ManyToOneDescriptor relation, Object instance) {
+        try {
+            Object related = relation.relationField().get(instance);
+            return related == null ? null
+                    : entityManager.getEntityManagerFactory().getPersistenceUnitUtil().getIdentifier(related);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot read " + relation.relationField().getName(), e);
+        }
+    }
+
     private void requireSameTenant(Class<?> targetClass, Object id) {
         EntityMetadata target = entities.get(targetClass);
         if (target == null || !target.isPartitioned()) return;
@@ -647,7 +638,7 @@ public class GenericCrudService {
         if (value == null) return null;
         if (target.isInstance(value)) return value;
         String str = value.toString();
-        return convert(str, target);
+        return ValueConverter.convert(str, target);
     }
 
     private Map<String, Object> snapshot(EntityMetadata meta, Object entity) {

@@ -4,12 +4,16 @@ import io.github.hackermanme.flashapi.bulk.BulkHandler;
 import io.github.hackermanme.flashapi.bulk.BulkResponse;
 import io.github.hackermanme.flashapi.cache.FlashCacheManager;
 import io.github.hackermanme.flashapi.exception.OwnershipException;
+import io.github.hackermanme.flashapi.dataimport.ImportColumn;
+import io.github.hackermanme.flashapi.dataimport.ImportDataset;
+import io.github.hackermanme.flashapi.export.ExportColumn;
 import io.github.hackermanme.flashapi.export.ExportFormat;
 import io.github.hackermanme.flashapi.export.ExportHandler;
 import io.github.hackermanme.flashapi.export.RowSource;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
+import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
@@ -19,6 +23,7 @@ import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.service.FlashCrudOperations;
 import io.github.hackermanme.flashapi.service.FlashWriteOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
+import io.github.hackermanme.flashapi.service.ValueConverter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -39,7 +44,7 @@ import java.util.function.Supplier;
 public final class FlashController {
 
     private static final Set<String> RESERVED_PARAMS = Set.of(
-            "page", "size", "sort", "expand", "fields", "format");
+            "page", "size", "sort", "expand", "fields", "format", "reimportable");
 
     private final EntityMetadata metadata;
     private final GenericCrudService crudService;
@@ -437,12 +442,82 @@ public final class FlashController {
                     "error", "Invalid or missing 'format' parameter. Supported: csv, xlsx, pdf"));
         }
 
+        boolean reimportable = "true".equals(mutable.remove("reimportable"));
+        if (reimportable && !metadata.importable()) {
+            throw new IllegalArgumentException(metadata.entityName() + " cannot be imported");
+        }
+        List<ExportColumn<Object>> columns = reimportable ? reimportableColumns()
+                : metadata.exportableFields().stream().map(ExportHandler::column).toList();
         Sort sort = parseSort(mutable.remove("sort"));
         RESERVED_PARAMS.forEach(mutable::remove);
 
         mutable.keySet().removeIf(key -> !relationExpander.canFilter(metadata, key));
         String actor = securityEvaluator != null ? securityEvaluator.currentActor() : null;
-        return exportHandler.export(metadata, format, mutable, rows(mutable, sort), actor, response);
+        return exportHandler.export(metadata, columns, format, mutable, rows(mutable, sort), actor, response);
+    }
+
+    /** What users may give when they create a record; the tenant and the current user are filled in for them. */
+    private List<ImportColumn> importColumns() {
+        List<ImportColumn> columns = new ArrayList<>();
+        for (FieldMetadata field : metadata.creatableFields()) {
+            if (ValueConverter.supports(field.type()) && !field.name().equals(metadata.tenantField())
+                    && !field.name().equals(metadata.currentUserFieldName())) {
+                columns.add(new ImportColumn(field.name(), field.type()));
+            }
+        }
+        for (ManyToOneDescriptor relation : metadata.manyToOneDescriptors()) {
+            if (ValueConverter.supports(relation.targetIdType())
+                    && !relation.relationField().getName().equals(metadata.currentUserFieldName())) {
+                columns.add(new ImportColumn(relation.fkFieldName(), relation.targetIdType()));
+            }
+        }
+        return columns;
+    }
+
+    /** The import columns a reader may see, in a form the import understands. */
+    private List<ExportColumn<Object>> reimportableColumns() {
+        List<ExportColumn<Object>> columns = new ArrayList<>();
+        for (ImportColumn column : importColumns()) {
+            ManyToOneDescriptor relation = metadata.manyToOneByFkName().get(column.name());
+            FieldMetadata field = metadata.fieldsByName().get(column.name());
+            if (field == null) {
+                columns.add(ExportColumn.code(column.name(), row -> crudService.relatedId(relation, row)));
+            } else if (field.isVisibleInExport()) {
+                ExportColumn<Object> plain = ExportHandler.column(field);
+                columns.add(!field.type().isEnum() ? plain : ExportColumn.code(column.name(),
+                        row -> plain.value().apply(row) instanceof Enum<?> value ? value.name() : null));
+            }
+        }
+        return columns;
+    }
+
+    ImportDataset importDataset() {
+        List<ImportColumn> columns = importColumns();
+        return new ImportDataset() {
+            @Override
+            public String id() {
+                return metadata.path();
+            }
+
+            @Override
+            public String permission() {
+                throw new UnsupportedOperationException("Entities have their own security rules");
+            }
+
+            @Override
+            public List<ImportColumn> columns() {
+                return columns;
+            }
+
+            @Override
+            public void importRow(Map<String, Object> row) {
+                createOne(row);
+            }
+        };
+    }
+
+    void evictCache() {
+        cacheManager.evict(metadata);
     }
 
     private RowSource<Object> rows(Map<String, String> filters, Sort sort) {

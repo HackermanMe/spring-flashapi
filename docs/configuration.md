@@ -94,6 +94,7 @@ Everything below is on unless stated otherwise. Switching a feature off removes 
 |----------|---------|-------------------------------|
 | `flashapi.crud.enabled` | `true` | `only`, `exclude`, `readonly` |
 | `flashapi.export.enabled` | `true` | `export = false` |
+| `flashapi.import.enabled` | `true` | `importable` (off by default) |
 | `flashapi.bulk.enabled` | `true` | `bulk = false` |
 | `flashapi.audit.enabled` | `true` | `audit = false` |
 | `flashapi.webhook.enabled` | `true` | `webhook` (off by default) |
@@ -129,6 +130,17 @@ Soft delete has no global switch on purpose: turning it off would bring deleted 
 |----------|------|---------|-------------|
 | `flashapi.export.max-rows` | int | `0` | Maximum rows per export (`0` = unlimited). Truncates and logs a warning when exceeded. |
 | `flashapi.export.reports-path` | String | `flashapi/reports` | Classpath path where FlashAPI looks for custom `.jrxml` PDF templates |
+| `flashapi.export.background.directory` | String | | Turns on background exports: where the files are kept. Share it between instances (see export.md) |
+| `flashapi.export.background.threshold` | int | `10000` | Rows above which an export goes to the background |
+| `flashapi.export.background.retention-hours` | int | `24` | How long a finished file is kept |
+| `flashapi.export.background.max-per-user` | int | `3` | Exports one user can have running |
+| `flashapi.export.background.threads` | int | `2` | Exports one instance runs at a time |
+
+### Import
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `flashapi.import.max-rows` | int | `10000` | Rows accepted per file. Returns HTTP 413 above (see import.md) |
 
 ### Bulk
 

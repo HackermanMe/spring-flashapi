@@ -4,6 +4,7 @@ import io.github.hackermanme.flashapi.bulk.BulkLimitExceededException;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
 import io.github.hackermanme.flashapi.controller.FlashEndpointHandler;
+import io.github.hackermanme.flashapi.controller.ImportEndpoint;
 import io.github.hackermanme.flashapi.controller.FlashBulkEndpointHandler;
 import io.github.hackermanme.flashapi.export.ExportUnavailableException;
 import io.github.hackermanme.flashapi.guard.RecordLimitExceededException;
@@ -29,7 +30,7 @@ import java.util.Map;
  * Does not interfere with user-defined controllers or Spring's default error handling.
  */
 @RestControllerAdvice(assignableTypes = {FlashEndpointHandler.class, FlashBulkEndpointHandler.class,
-        ExportEndpoint.class, ExportJobsEndpoint.class})
+        ExportEndpoint.class, ExportJobsEndpoint.class, ImportEndpoint.class})
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class FlashExceptionHandler {
 
@@ -110,7 +111,7 @@ public class FlashExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleDataIntegrity(DataIntegrityViolationException ex) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", 409);
-        String message = extractConstraintMessage(ex);
+        String message = ErrorMessages.dataIntegrity(ex);
         body.put("error", message);
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
@@ -189,26 +190,4 @@ public class FlashExceptionHandler {
         }
         return ResponseEntity.badRequest().body(body);
     }
-
-    private String extractConstraintMessage(DataIntegrityViolationException ex) {
-        Throwable root = ex.getMostSpecificCause();
-        String msg = root.getMessage();
-        if (msg == null) return "Data integrity violation";
-        String lower = msg.toLowerCase();
-        if (lower.contains("unique") || lower.contains("duplicate")) {
-            return "Duplicate value violates unique constraint";
-        }
-        if (lower.contains("foreign key") || lower.contains("referential integrity")) {
-            return "Referenced entity does not exist or is in use";
-        }
-        if (lower.contains("not null") || lower.contains("not-null")) {
-            return "Required field cannot be null";
-        }
-        return "Data integrity violation: " + truncate(msg, 120);
-    }
-
-    private String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max) + "...";
-    }
-
 }

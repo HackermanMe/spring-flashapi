@@ -52,7 +52,8 @@ public record EntityMetadata(
         long maxRecords,
         boolean exportEnabled,
         boolean bulkEnabled,
-        boolean websocketEnabled
+        boolean websocketEnabled,
+        boolean importable
 ) {
     public boolean isOperationAllowed(CrudOperation op) {
         return allowedOperations.contains(op);

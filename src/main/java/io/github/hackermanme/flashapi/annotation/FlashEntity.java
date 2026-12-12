@@ -107,6 +107,9 @@ public @interface FlashEntity {
     /** Generate the bulk endpoints. */
     boolean bulk() default true;
 
+    /** Let users who can create records import them from CSV and XLSX files. */
+    boolean importable() default false;
+
     /** Send WebSocket events when records change. */
     boolean websocket() default true;
 

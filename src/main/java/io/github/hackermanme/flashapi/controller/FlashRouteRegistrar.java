@@ -2,9 +2,10 @@ package io.github.hackermanme.flashapi.controller;
 
 import io.github.hackermanme.flashapi.bulk.BulkHandler;
 import io.github.hackermanme.flashapi.cache.FlashCacheManager;
+import io.github.hackermanme.flashapi.dataimport.ImportDataset;
+import io.github.hackermanme.flashapi.dataimport.ImportHandler;
 import io.github.hackermanme.flashapi.export.ExportHandler;
 import io.github.hackermanme.flashapi.guard.FeatureGuardHandler;
-import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -38,9 +40,9 @@ public final class FlashRouteRegistrar {
     private final BulkHandler bulkHandler;
     private final RelationExpander relationExpander;
     private final FlashCacheManager cacheManager;
-    private final FlashRateLimiter rateLimiter;
     private final SecurityEvaluator securityEvaluator;
-    private final RequestPartition partition;
+    private final ImportHandler importHandler;
+    private final RequestGate gate;
     private final FeatureGuardHandler featureGuardHandler;
     private final String basePath;
     private final int defaultPageSize;
@@ -54,9 +56,9 @@ public final class FlashRouteRegistrar {
                                BulkHandler bulkHandler,
                                RelationExpander relationExpander,
                                FlashCacheManager cacheManager,
-                               FlashRateLimiter rateLimiter,
                                SecurityEvaluator securityEvaluator,
-                               RequestPartition partition,
+                               ImportHandler importHandler,
+                               RequestGate gate,
                                FeatureGuardHandler featureGuardHandler,
                                String basePath, int defaultPageSize, int maxPageSize) {
         this.handlerMapping = handlerMapping;
@@ -66,9 +68,9 @@ public final class FlashRouteRegistrar {
         this.bulkHandler = bulkHandler;
         this.relationExpander = relationExpander;
         this.cacheManager = cacheManager;
-        this.rateLimiter = rateLimiter;
         this.securityEvaluator = securityEvaluator;
-        this.partition = partition;
+        this.importHandler = importHandler;
+        this.gate = gate;
         this.featureGuardHandler = featureGuardHandler;
         this.basePath = normalizePath(basePath);
         this.defaultPageSize = defaultPageSize;
@@ -114,6 +116,38 @@ public final class FlashRouteRegistrar {
         }
     }
 
+    public void registerImports(List<ImportDataset> datasets) {
+        Set<String> ids = new HashSet<>();
+        for (ImportDataset dataset : datasets) {
+            String id = dataset.id();
+            if (id == null || !id.matches("[A-Za-z0-9_-]+") || !ids.add(id)) {
+                throw new IllegalStateException("FlashAPI: invalid or duplicate import dataset id '" + id + "'");
+            }
+            if (dataset.permission() == null || dataset.permission().isBlank()) {
+                throw new IllegalStateException("FlashAPI: import dataset '" + id + "' must declare a permission");
+            }
+            try {
+                registerImport(basePath + "/imports/" + id, dataset, null, () -> { });
+            } catch (NoSuchMethodException e) {
+                throw new IllegalStateException("FlashAPI internal error: missing handler method", e);
+            }
+        }
+    }
+
+    private void registerImport(String path, ImportDataset dataset, EntityMetadata meta,
+                                Runnable afterImport) throws NoSuchMethodException {
+        var endpoint = new ImportEndpoint(dataset, meta, gate, importHandler, exportHandler, securityEvaluator,
+                featureGuardHandler, afterImport);
+        var request = jakarta.servlet.http.HttpServletRequest.class;
+        var response = jakarta.servlet.http.HttpServletResponse.class;
+        registerGet(path + "/template", endpoint,
+                ImportEndpoint.class.getMethod("template", request, response, String.class));
+        handlerMapping.registerMapping(RequestMappingInfo.paths(path).methods(RequestMethod.POST).build(), endpoint,
+                ImportEndpoint.class.getMethod("load", request, response,
+                        org.springframework.web.multipart.MultipartFile.class,
+                        String.class, String.class, String.class));
+    }
+
     private void registerEntity(EntityMetadata meta, FlashController controller) {
         String collectionPath = basePath + "/" + meta.path();
         String itemPath = collectionPath + "/{id}";
@@ -142,6 +176,9 @@ public final class FlashRouteRegistrar {
             }
             if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST)) {
                 register(collectionPath + "/export", RequestMethod.GET, controller, "export");
+            }
+            if (meta.importable()) {
+                registerImport(collectionPath + "/import", controller.importDataset(), meta, controller::evictCache);
             }
             if (meta.bulkEnabled() && meta.isOperationAllowed(CrudOperation.CREATE)) {
                 registerBulk(collectionPath + "/bulk", RequestMethod.POST, controller, "bulkCreate");
@@ -173,7 +210,7 @@ public final class FlashRouteRegistrar {
                 .methods(method)
                 .build();
 
-        var handler = new FlashEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, partition, featureGuardHandler);
+        var handler = new FlashEndpointHandler(controller, handlerMethodName, gate, featureGuardHandler);
         var handleMethod = FlashEndpointHandler.class.getMethod("handle",
                 jakarta.servlet.http.HttpServletRequest.class,
                 jakarta.servlet.http.HttpServletResponse.class,
@@ -197,9 +234,10 @@ public final class FlashRouteRegistrar {
                 .methods(method)
                 .build();
 
-        var handler = new FlashBulkEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, partition, featureGuardHandler);
+        var handler = new FlashBulkEndpointHandler(controller, handlerMethodName, gate, featureGuardHandler);
         var handleMethod = FlashBulkEndpointHandler.class.getMethod("handle",
-                jakarta.servlet.http.HttpServletRequest.class, Object.class);
+                jakarta.servlet.http.HttpServletRequest.class,
+                jakarta.servlet.http.HttpServletResponse.class, Object.class);
 
         handlerMapping.registerMapping(info, handler, handleMethod);
     }

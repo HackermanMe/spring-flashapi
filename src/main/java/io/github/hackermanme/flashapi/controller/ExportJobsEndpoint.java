@@ -45,7 +45,7 @@ public final class ExportJobsEndpoint {
     public ResponseEntity<?> download(HttpServletRequest request, @PathVariable("id") String id) {
         return withJob(request, id, job -> {
             if (job.status() != ExportJob.Status.DONE) {
-                return error(HttpStatus.CONFLICT, job.status() == ExportJob.Status.RUNNING
+                return RequestGate.error(HttpStatus.CONFLICT, job.status() == ExportJob.Status.RUNNING
                         ? "The export is not finished" : job.error());
             }
             return ResponseEntity.ok()
@@ -61,20 +61,16 @@ public final class ExportJobsEndpoint {
                                       Function<ExportJob, ResponseEntity<?>> answer) {
         return asUser(request, user -> jobs.find(id, user, TenantContext.get())
                 .<ResponseEntity<?>>map(answer)
-                .orElseGet(() -> error(HttpStatus.NOT_FOUND, "Export not found")));
+                .orElseGet(() -> RequestGate.error(HttpStatus.NOT_FOUND, "Export not found")));
     }
 
     private ResponseEntity<?> asUser(HttpServletRequest request, Function<String, ResponseEntity<?>> answer) {
         try {
             partition.enter(request, false);
             String user = securityEvaluator.currentActor();
-            return user == null ? error(HttpStatus.UNAUTHORIZED, "Authentication required") : answer.apply(user);
+            return user == null ? RequestGate.error(HttpStatus.UNAUTHORIZED, "Authentication required") : answer.apply(user);
         } finally {
             partition.leave();
         }
-    }
-
-    private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(Map.of("status", status.value(), "error", message));
     }
 }
