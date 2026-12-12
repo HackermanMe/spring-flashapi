@@ -64,7 +64,7 @@ public final class FlashBulkEndpointHandler {
                 }
             }
 
-            if (rateLimiter != null && !rateLimiter.isAllowed(controller.getMetadata(), getClientIp(request))) {
+            if (rateLimiter != null && !rateLimiter.isAllowed(controller.getMetadata(), request.getRemoteAddr())) {
                 int window = controller.getMetadata().rateLimitWindow();
                 return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         .header("X-RateLimit-Limit", String.valueOf(controller.getMetadata().rateLimitRequests()))
@@ -95,13 +95,5 @@ public final class FlashBulkEndpointHandler {
             case "bulkDelete" -> CrudOperation.DELETE;
             default -> null;
         };
-    }
-
-    private String getClientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 }

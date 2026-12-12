@@ -76,7 +76,7 @@ public class FlashAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public AuditService flashAuditService() {
-        return new AuditService(entityManager);
+        return new AuditService(entityManager, properties.getAudit().isEnabled());
     }
 
     @Bean
@@ -134,22 +134,22 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public ExportHandler flashExportHandler(GenericCrudService crudService) {
-        return new ExportHandler(crudService,
+    public ExportHandler flashExportHandler() {
+        return new ExportHandler(
                 properties.getExport().getMaxRows(),
                 properties.getExport().getReportsPath());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public BulkHandler flashBulkHandler(GenericCrudService crudService) {
-        return new BulkHandler(crudService, properties.getBulk().getMaxItems());
+    public BulkHandler flashBulkHandler() {
+        return new BulkHandler(properties.getBulk().getMaxItems());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public RelationExpander flashRelationExpander() {
-        return new RelationExpander(properties.getRelations().getMaxDepth());
+    public RelationExpander flashRelationExpander(SecurityEvaluator securityEvaluator, TenantHandler tenantHandler) {
+        return new RelationExpander(properties.getRelations().getMaxDepth(), securityEvaluator, tenantHandler);
     }
 
     @Bean
@@ -222,6 +222,7 @@ public class FlashAutoConfiguration {
 
         GenericCrudService crudService = context.getBean(GenericCrudService.class);
         crudService.setCounterRegistry(counterRegistry);
+        crudService.setEntities(entities);
         try {
             FlashPrincipalResolver resolver = context.getBean(FlashPrincipalResolver.class);
             crudService.setPrincipalResolver(resolver);
@@ -240,7 +241,8 @@ public class FlashAutoConfiguration {
         FlashRouteRegistrar registrar = new FlashRouteRegistrar(
                 handlerMapping, crudService, serviceResolver, exportHandler, bulkHandler,
                 relationExpander, cacheManager, rateLimiter, securityEvaluator, tenantResolver,
-                featureGuardHandler, properties.getBasePath());
+                featureGuardHandler, properties.getBasePath(),
+                properties.getDefaultPageSize(), properties.getMaxPageSize());
         registrar.registerAll(entities);
 
         log.info("FlashAPI: {} entities registered, endpoints available at {}/",
@@ -254,15 +256,18 @@ public class FlashAutoConfiguration {
             registerDashboardRoutes(entities);
         }
 
-        wireWebSocketHandler();
+        wireWebSocketHandler(entities);
         warnIfSpringSecurityMayBlock();
     }
 
-    private void wireWebSocketHandler() {
+    private void wireWebSocketHandler(List<EntityMetadata> entities) {
         try {
             var broadcaster = context.getBean(
                     io.github.hackermanme.flashapi.service.FlashEventBroadcaster.class);
             GenericCrudService crudService = context.getBean(GenericCrudService.class);
+            if (broadcaster instanceof io.github.hackermanme.flashapi.websocket.FlashWebSocketHandler handler) {
+                handler.setAccessRules(entities, context.getBean(SecurityEvaluator.class));
+            }
             crudService.setEventBroadcaster(broadcaster);
             log.info("FlashAPI: WebSocket broadcasting enabled");
         } catch (Exception ignored) {

@@ -9,6 +9,9 @@ import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
+import io.github.hackermanme.flashapi.security.SecurityEvaluator;
+import io.github.hackermanme.flashapi.security.SecurityResult;
+import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.service.FlashCrudOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * Handles HTTP requests for a single @FlashEntity.
@@ -39,11 +43,15 @@ public final class FlashController {
     private final BulkHandler bulkHandler;
     private final RelationExpander relationExpander;
     private final FlashCacheManager cacheManager;
+    private final SecurityEvaluator securityEvaluator;
+    private final int defaultPageSize;
+    private final int maxPageSize;
 
     public FlashController(EntityMetadata metadata, GenericCrudService crudService,
                            FlashCrudOperations<Object, Object> customService,
                            ExportHandler exportHandler, BulkHandler bulkHandler,
-                           RelationExpander relationExpander, FlashCacheManager cacheManager) {
+                           RelationExpander relationExpander, FlashCacheManager cacheManager,
+                           SecurityEvaluator securityEvaluator, int defaultPageSize, int maxPageSize) {
         this.metadata = metadata;
         this.crudService = crudService;
         this.customService = customService;
@@ -51,6 +59,65 @@ public final class FlashController {
         this.bulkHandler = bulkHandler;
         this.relationExpander = relationExpander;
         this.cacheManager = cacheManager;
+        this.securityEvaluator = securityEvaluator;
+        this.defaultPageSize = defaultPageSize;
+        this.maxPageSize = Math.max(1, maxPageSize);
+    }
+
+    /** Null when the current user may modify this record, otherwise the response to send. */
+    public ResponseEntity<Map<String, Object>> denyUnlessOwner(Object id) {
+        return denyUnlessOwner(() -> customService != null
+                ? customService.findById(id).map(e -> (Object) e)
+                : crudService.findById(metadata, id));
+    }
+
+    private ResponseEntity<Map<String, Object>> denyUnlessOwner(Supplier<Optional<Object>> lookup) {
+        if (!metadata.hasOwnerField() || securityEvaluator == null) return null;
+        Optional<Object> entity = lookup.get();
+        if (entity.isEmpty()) return notFound();
+        SecurityResult result = securityEvaluator.evaluateOwnership(metadata, entity.get());
+        if (result == SecurityResult.FORBIDDEN) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "You can only modify your own resources", "status", 403));
+        }
+        if (result == SecurityResult.UNAUTHENTICATED) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Authentication required", "status", 401));
+        }
+        return null;
+    }
+
+    private ResponseEntity<Map<String, Object>> notFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("error", metadata.entityName() + " not found", "status", 404));
+    }
+
+    private Object createOne(Map<String, Object> body) {
+        return customService != null ? customService.create(body) : crudService.create(metadata, body);
+    }
+
+    private Optional<Object> updateOne(Object id, Map<String, Object> body) {
+        return customService != null
+                ? customService.update(id, body).map(e -> (Object) e)
+                : crudService.update(metadata, id, body);
+    }
+
+    private boolean deleteOne(Object id) {
+        return customService != null ? customService.delete(id) : crudService.delete(metadata, id);
+    }
+
+    /** False when the record does not exist; throws when it belongs to someone else. */
+    private boolean mayModify(Object id) {
+        ResponseEntity<Map<String, Object>> denied = denyUnlessOwner(id);
+        if (denied == null) return true;
+        if (denied.getStatusCode() == HttpStatus.NOT_FOUND) return false;
+        throw new SecurityException(String.valueOf(denied.getBody().get("error")));
+    }
+
+    private String cacheKey(String suffix) {
+        // relation filters can reach tenant data even from an entity that has no tenant itself
+        String tenant = TenantContext.get();
+        return tenant != null ? tenant + "|" + suffix : suffix;
     }
 
     @SuppressWarnings("unchecked")
@@ -61,13 +128,15 @@ public final class FlashController {
 
         Map<String, String> mutable = new HashMap<>(params);
         int page = extractInt(mutable.remove("page"), 0);
-        int size = Math.clamp(extractInt(mutable.remove("size"), 20), 1, 100);
+        int size = Math.clamp(extractInt(mutable.remove("size"), defaultPageSize), 1, maxPageSize);
         String sortParam = mutable.remove("sort");
         Set<String> expandFields = parseExpand(mutable.remove("expand"));
         Set<String> selectedFields = parseFields(mutable.remove("fields"));
         RESERVED_PARAMS.forEach(mutable::remove);
 
-        String cacheKey = "list:" + page + ":" + size + ":" + sortParam + ":" + mutable;
+        mutable.keySet().removeIf(key -> !relationExpander.canFilter(metadata, key));
+
+        String cacheKey = cacheKey("list:" + page + ":" + size + ":" + sortParam + ":" + mutable);
         if (expandFields.isEmpty() && selectedFields.isEmpty()) {
             Object cached = cacheManager.getFromCache(metadata, cacheKey);
             if (cached != null) {
@@ -93,7 +162,7 @@ public final class FlashController {
                 "totalPages", result.getTotalPages()
         ));
 
-        if (expandFields.isEmpty()) {
+        if (expandFields.isEmpty() && selectedFields.isEmpty()) {
             cacheManager.putInCache(metadata, cacheKey, response);
         }
         return ResponseEntity.ok(response);
@@ -108,7 +177,7 @@ public final class FlashController {
         Set<String> selectedFields = parseFields(params != null ? params.get("fields") : null);
 
         if (expandFields.isEmpty() && selectedFields.isEmpty()) {
-            String cacheKey = "id:" + id;
+            String cacheKey = cacheKey("id:" + id);
             Object cached = cacheManager.getFromCache(metadata, cacheKey);
             if (cached != null) {
                 return ResponseEntity.ok((Map<String, Object>) cached);
@@ -122,7 +191,7 @@ public final class FlashController {
         return found.map(e -> {
             Map<String, Object> response = Map.of("data", serialize(e, expandFields, selectedFields));
             if (expandFields.isEmpty() && selectedFields.isEmpty()) {
-                cacheManager.putInCache(metadata, "id:" + id, response);
+                cacheManager.putInCache(metadata, cacheKey("id:" + id), response);
             }
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -133,9 +202,7 @@ public final class FlashController {
         if (!metadata.isOperationAllowed(CrudOperation.CREATE)) {
             return methodNotAllowed();
         }
-        Object created = customService != null
-                ? customService.create(body)
-                : crudService.create(metadata, body);
+        Object created = createOne(body);
         cacheManager.evict(metadata);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Map.of("data", serialize(created, Set.of(), Set.of())));
@@ -145,9 +212,7 @@ public final class FlashController {
         if (!metadata.isOperationAllowed(CrudOperation.UPDATE)) {
             return methodNotAllowed();
         }
-        Optional<Object> updated = customService != null
-                ? customService.update(id, body).map(e -> (Object) e)
-                : crudService.update(metadata, id, body);
+        Optional<Object> updated = updateOne(id, body);
         cacheManager.evict(metadata);
         return updated
                 .map(e -> ResponseEntity.ok(Map.<String, Object>of("data", serialize(e, Set.of(), Set.of()))))
@@ -159,9 +224,7 @@ public final class FlashController {
         if (!metadata.isOperationAllowed(CrudOperation.DELETE)) {
             return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).build();
         }
-        boolean deleted = customService != null
-                ? customService.delete(id)
-                : crudService.delete(metadata, id);
+        boolean deleted = deleteOne(id);
         cacheManager.evict(metadata);
         return deleted
                 ? ResponseEntity.noContent().build()
@@ -173,9 +236,16 @@ public final class FlashController {
         if (!metadata.softDelete()) {
             return ResponseEntity.badRequest().build();
         }
+        if (metadata.isMultiTenant() && crudService.findIncludingDeleted(metadata, id).isEmpty()) {
+            return notFound();
+        }
+        ResponseEntity<Map<String, Object>> denied =
+                denyUnlessOwner(() -> crudService.findIncludingDeleted(metadata, id));
+        if (denied != null) return denied;
         boolean restored = customService != null
                 ? customService.restore(id)
                 : crudService.restore(metadata, id);
+        cacheManager.evict(metadata);
         return restored
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -186,7 +256,13 @@ public final class FlashController {
         if (!metadata.auditEnabled()) {
             return ResponseEntity.badRequest().build();
         }
-        var entries = crudService.getHistory(metadata, id);
+        Optional<Object> entity = crudService.findIncludingDeleted(metadata, id);
+        // a purged record can no longer be checked against a tenant, and audit rows hold primary keys
+        if (entity.isEmpty() && (metadata.isMultiTenant() || metadata.hasCustomLookupField())) {
+            return notFound();
+        }
+        Object key = entity.map(e -> crudService.extractPrimaryKey(metadata, e)).orElse(id);
+        var entries = crudService.getHistory(metadata, key);
         return ResponseEntity.ok(Map.of("data", formatAuditHistory(entries)));
     }
 
@@ -213,7 +289,7 @@ public final class FlashController {
             } else {
                 GroupKey key = new GroupKey(action, ts, user);
                 grouped.computeIfAbsent(key, k -> new LinkedHashMap<>())
-                        .put(entry.getField(), Map.of("from", nullSafe(entry.getOldValue()), "to", nullSafe(entry.getNewValue())));
+                        .put(entry.getField(), change(entry.getOldValue(), entry.getNewValue()));
             }
         }
 
@@ -235,8 +311,11 @@ public final class FlashController {
         return result;
     }
 
-    private Object nullSafe(String value) {
-        return value != null ? value : null;
+    private Map<String, Object> change(String from, String to) {
+        Map<String, Object> change = new LinkedHashMap<>();
+        change.put("from", from);
+        change.put("to", to);
+        return change;
     }
 
     @SuppressWarnings("unchecked")
@@ -248,7 +327,8 @@ public final class FlashController {
         if (items == null) {
             return ResponseEntity.badRequest().build();
         }
-        BulkResponse result = bulkHandler.bulkCreate(metadata, items);
+        BulkResponse result = bulkHandler.bulkCreate(metadata, items, this::createOne);
+        cacheManager.evict(metadata);
         return ResponseEntity.status(HttpStatus.CREATED).body(formatBulkResponse(result));
     }
 
@@ -261,7 +341,9 @@ public final class FlashController {
         if (items == null) {
             return ResponseEntity.badRequest().build();
         }
-        BulkResponse result = bulkHandler.bulkUpdate(metadata, items);
+        BulkResponse result = bulkHandler.bulkUpdate(metadata, items,
+                (id, data) -> mayModify(id) ? updateOne(id, data) : Optional.empty());
+        cacheManager.evict(metadata);
         return ResponseEntity.ok(formatBulkResponse(result));
     }
 
@@ -273,7 +355,9 @@ public final class FlashController {
         if (!(body instanceof List<?> ids)) {
             return ResponseEntity.badRequest().build();
         }
-        BulkResponse result = bulkHandler.bulkDelete(metadata, (List<Object>) ids);
+        BulkResponse result = bulkHandler.bulkDelete(metadata, (List<Object>) ids,
+                id -> mayModify(id) && deleteOne(id));
+        cacheManager.evict(metadata);
         int total = result.success() + result.failed();
         return ResponseEntity.ok(Map.of(
                 "data", List.of(),
@@ -319,17 +403,15 @@ public final class FlashController {
         String sortParam = mutable.remove("sort");
         RESERVED_PARAMS.forEach(mutable::remove);
 
-        exportHandler.export(metadata, format, mutable, sortParam, response);
+        mutable.keySet().removeIf(key -> !relationExpander.canFilter(metadata, key));
+        exportHandler.export(metadata, format, mutable, sortParam, response,
+                (pageable, filters) -> customService != null
+                        ? customService.list(pageable, filters).map(e -> (Object) e)
+                        : crudService.list(metadata, pageable, filters));
     }
 
     public EntityMetadata getMetadata() {
         return metadata;
-    }
-
-    public Optional<Object> findEntityForOwnerCheck(Object id) {
-        return customService != null
-                ? customService.findById(id).map(e -> (Object) e)
-                : crudService.findById(metadata, id);
     }
 
     private Map<String, Object> serialize(Object entity, Set<String> expandFields, Set<String> selectedFields) {

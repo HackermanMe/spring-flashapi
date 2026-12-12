@@ -117,6 +117,17 @@ flashapi:
 
 ## Security
 
+Events follow the same rules as the REST API:
+
+- an entity protected by `@FlashSecured` is only sent to sessions allowed to read it;
+- events of a multi-tenant entity are only sent to sessions of that tenant. The tenant is resolved by your `TenantResolver` during the handshake. Browsers cannot add an `X-Tenant-Id` header to a WebSocket, so resolve it from the authentication or the host name, or have a proxy add the header.
+
+Only same-origin connections are accepted by default. To allow other origins:
+
+```properties
+flashapi.websocket.allowed-origins=https://app.example.com
+```
+
 If you use Spring Security, make sure to allow the WebSocket endpoint:
 
 ```java

@@ -82,12 +82,9 @@ public class PasswordReset { }  // Very strict: 5 req/hour
 
 ## IP Resolution
 
-FlashAPI resolves the client IP in this order:
+The client is identified by `HttpServletRequest.getRemoteAddr()`. `X-Forwarded-For` is not read directly, because any client can forge it.
 
-1. `X-Forwarded-For` header -- first IP in the comma-separated list
-2. `HttpServletRequest.getRemoteAddr()` -- fallback
-
-This works correctly behind reverse proxies (Nginx, AWS ALB, Cloudflare, Traefik).
+Behind a reverse proxy (Nginx, AWS ALB, Cloudflare, Traefik), see [Load Balancers](#rate-limiting-and-load-balancers).
 
 ## Concrete curl Example
 
@@ -292,66 +289,19 @@ Or use `@DirtiesContext` on rate-limit tests to get a fresh context.
 
 ## Rate Limiting and Load Balancers
 
-### X-Forwarded-For trust
+### Behind a reverse proxy
 
-FlashAPI reads the first IP from `X-Forwarded-For`. This assumes your infrastructure strips or overwrites this header at the edge. If clients can set it directly (no proxy), they can spoof their IP to bypass limits.
+Without configuration, every request appears to come from the proxy and all clients share one limit. Let Spring Boot read the forwarded headers:
 
-**Secure setup (recommended):**
-
-```
-Client -> Nginx/ALB (sets X-Forwarded-For) -> App
+```properties
+server.forward-headers-strategy=native
 ```
 
-Nginx config:
+Tomcat then only accepts them from trusted (private network) proxies, adjustable with `server.tomcat.remoteip.internal-proxies`. Make sure the proxy sets the header itself:
 
 ```nginx
 proxy_set_header X-Forwarded-For $remote_addr;
 ```
-
-This ensures the header contains the real client IP, not a client-supplied value.
-
-### Multiple proxies
-
-With chained proxies (`Client -> CDN -> ALB -> App`), the header looks like:
-
-```
-X-Forwarded-For: client-ip, cdn-ip
-```
-
-FlashAPI takes the **first** IP (`client-ip`), which is correct when the outermost proxy is trusted.
-
-### When NOT to trust X-Forwarded-For
-
-If your app is directly exposed (no reverse proxy in front), disable header-based resolution to prevent spoofing. Override the rate limiter or add a filter that strips the header:
-
-```java
-@Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
-public class StripForwardedFilter extends OncePerRequestFilter {
-    @Override
-    protected void doFilterInternal(HttpServletRequest request,
-                                    HttpServletResponse response,
-                                    FilterChain chain) throws ServletException, IOException {
-        // Wrap request to return null for X-Forwarded-For
-        chain.doFilter(new HttpServletRequestWrapper(request) {
-            @Override
-            public String getHeader(String name) {
-                if ("X-Forwarded-For".equalsIgnoreCase(name)) return null;
-                return super.getHeader(name);
-            }
-        }, response);
-    }
-}
-```
-
-### Sticky sessions and rate limiting
-
-With the default in-memory limiter behind a load balancer:
-- **Without sticky sessions**: requests distribute across instances, effectively multiplying the limit by the number of instances.
-- **With sticky sessions**: each client hits the same instance, so limits are accurate.
-
-For consistent behavior regardless of topology, use the Redis-backed implementation (see above).
-
 ## Bucket Cleanup
 
 Expired buckets are cleaned up lazily (only removed when checked). For long-running applications with many unique client IPs, schedule periodic cleanup:

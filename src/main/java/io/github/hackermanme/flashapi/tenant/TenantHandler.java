@@ -43,11 +43,18 @@ public final class TenantHandler {
         if (currentTenant == null) return true;
 
         try {
-            Field field = meta.resolvedEntityClass().getDeclaredField(tenantField);
-            field.setAccessible(true);
-            Object entityTenant = field.get(entity);
-            return currentTenant.equals(entityTenant);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
+            // a lazy proxy has its own empty fields: read from the real instance
+            Object real = org.hibernate.Hibernate.unproxy(entity);
+            for (Class<?> type = real.getClass(); type != null; type = type.getSuperclass()) {
+                for (Field field : type.getDeclaredFields()) {
+                    if (field.getName().equals(tenantField)) {
+                        field.setAccessible(true);
+                        return currentTenant.equals(field.get(real));
+                    }
+                }
+            }
+            return false;
+        } catch (IllegalAccessException e) {
             return false;
         }
     }

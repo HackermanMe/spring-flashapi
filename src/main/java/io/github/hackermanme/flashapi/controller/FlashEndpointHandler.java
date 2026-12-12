@@ -75,7 +75,8 @@ public final class FlashEndpointHandler {
             }
 
             if (rateLimiter != null) {
-                String clientIp = getClientIp(request);
+                // X-Forwarded-For is client-controlled; behind a proxy set server.forward-headers-strategy
+                String clientIp = request.getRemoteAddr();
                 if (!rateLimiter.isAllowed(controller.getMetadata(), clientIp)) {
                     int window = controller.getMetadata().rateLimitWindow();
                     response.setIntHeader("Retry-After", window);
@@ -102,29 +103,9 @@ public final class FlashEndpointHandler {
                 featureGuardHandler.checkLimit(controller.getMetadata(), request);
             }
 
-            // Owner-based access control for UPDATE/DELETE
-            if (("update".equals(operation) || "delete".equals(operation))
-                    && controller.getMetadata().hasOwnerField() && securityEvaluator != null) {
-                Object id = extractId(request);
-                var entity = controller.findEntityForOwnerCheck(id);
-                if (entity.isEmpty()) {
-                    return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                            .body(Map.of("error", controller.getMetadata().entityName() + " not found", "status", 404));
-                }
-                SecurityResult ownerResult = securityEvaluator.evaluateOwnership(
-                        controller.getMetadata(), entity.get());
-                if (ownerResult == SecurityResult.FORBIDDEN) {
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                            .body(Map.of("error", "You can only modify your own resources", "status", 403));
-                }
-                if (ownerResult == SecurityResult.UNAUTHENTICATED) {
-                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                            .body(Map.of("error", "Authentication required", "status", 401));
-                }
-                // Entity exists and user is owner, proceed with operation
-                return "update".equals(operation)
-                        ? controller.update(id, body != null ? body : Map.of())
-                        : controller.delete(id);
+            if ("update".equals(operation) || "delete".equals(operation)) {
+                var denied = controller.denyUnlessOwner(extractId(request));
+                if (denied != null) return denied;
             }
 
             return switch (operation) {
@@ -140,14 +121,6 @@ public final class FlashEndpointHandler {
         } finally {
             TenantContext.clear();
         }
-    }
-
-    private String getClientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     private Object extractId(HttpServletRequest request) {

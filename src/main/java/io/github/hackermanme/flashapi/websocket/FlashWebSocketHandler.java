@@ -8,10 +8,15 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
+import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
+import io.github.hackermanme.flashapi.tenant.TenantContext;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,7 +27,19 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
     private static final Logger log = LoggerFactory.getLogger(FlashWebSocketHandler.class);
     private static final ObjectMapper mapper = new ObjectMapper();
 
+    /** Session attribute holding the tenant resolved during the handshake. */
+    static final String TENANT_ATTRIBUTE = "flashapi.tenant";
+
     private final Map<String, Set<WebSocketSession>> subscriptions = new ConcurrentHashMap<>();
+    private volatile Map<String, EntityMetadata> entities = Map.of();
+    private volatile SecurityEvaluator securityEvaluator;
+
+    public void setAccessRules(List<EntityMetadata> all, SecurityEvaluator evaluator) {
+        Map<String, EntityMetadata> byName = new HashMap<>();
+        all.forEach(m -> byName.put(m.entityName(), m));
+        this.securityEvaluator = evaluator;
+        this.entities = byName;
+    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
@@ -79,14 +96,28 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
         Set<WebSocketSession> globalSubs = subscriptions.get("/topic/entities");
         Set<WebSocketSession> entitySubs = subscriptions.get("/topic/" + entity.toLowerCase());
 
-        sendToAll(globalSubs, textMessage);
-        sendToAll(entitySubs, textMessage);
+        EntityMetadata meta = entities.get(entity);
+        String tenant = TenantContext.get();
+        sendToAll(globalSubs, textMessage, meta, tenant);
+        sendToAll(entitySubs, textMessage, meta, tenant);
     }
 
-    private void sendToAll(Set<WebSocketSession> sessions, TextMessage message) {
+    /** Same rules as the REST API: tenant isolation first, then read permission. */
+    private boolean mayReceive(WebSocketSession session, EntityMetadata meta, String tenant) {
+        if (meta == null) return true; // custom event, not tied to a FlashAPI entity
+        if (meta.isMultiTenant()
+                && (tenant == null || !tenant.equals(session.getAttributes().get(TENANT_ATTRIBUTE)))) {
+            return false;
+        }
+        return securityEvaluator.canRead(meta, session.getPrincipal());
+    }
+
+    private void sendToAll(Set<WebSocketSession> sessions, TextMessage message,
+                           EntityMetadata meta, String tenant) {
         if (sessions == null) return;
         for (WebSocketSession session : sessions) {
             if (session.isOpen()) {
+                if (!mayReceive(session, meta, tenant)) continue;
                 try {
                     session.sendMessage(message);
                 } catch (IOException e) {

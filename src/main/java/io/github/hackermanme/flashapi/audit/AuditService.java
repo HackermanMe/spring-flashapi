@@ -17,14 +17,20 @@ import java.util.*;
 public class AuditService {
 
     private final EntityManager entityManager;
+    private final boolean enabled;
 
     public AuditService(EntityManager entityManager) {
+        this(entityManager, true);
+    }
+
+    public AuditService(EntityManager entityManager, boolean enabled) {
         this.entityManager = entityManager;
+        this.enabled = enabled;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void logCreate(EntityMetadata meta, Object entity) {
-        if (!meta.auditEnabled()) return;
+        if (!enabled || !meta.auditEnabled()) return;
 
         String entityId = extractId(meta, entity);
         AuditEntry entry = AuditEntry.builder()
@@ -39,7 +45,7 @@ public class AuditService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void logUpdate(EntityMetadata meta, Object before, Object after) {
-        if (!meta.auditEnabled()) return;
+        if (!enabled || !meta.auditEnabled()) return;
 
         String entityId = extractId(meta, after);
         Instant now = Instant.now();
@@ -62,7 +68,7 @@ public class AuditService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void logDelete(EntityMetadata meta, Object entity) {
-        if (!meta.auditEnabled()) return;
+        if (!enabled || !meta.auditEnabled()) return;
 
         String entityId = extractId(meta, entity);
         AuditEntry entry = AuditEntry.builder()
@@ -73,6 +79,22 @@ public class AuditService {
                 .timestamp(Instant.now())
                 .build();
         entityManager.persist(entry);
+    }
+
+    /** A restore is an UPDATE of the soft-delete attribute, so the audit table needs no new action. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void logRestore(EntityMetadata meta, Object entity, String attribute, Object deletedAt) {
+        if (!enabled || !meta.auditEnabled()) return;
+
+        entityManager.persist(AuditEntry.builder()
+                .entityType(meta.entityName())
+                .entityId(extractId(meta, entity))
+                .action(AuditAction.UPDATE)
+                .field(attribute)
+                .oldValue(deletedAt != null ? deletedAt.toString() : null)
+                .performedBy(currentUser())
+                .timestamp(Instant.now())
+                .build());
     }
 
     public List<AuditEntry> getHistory(String entityType, String entityId) {

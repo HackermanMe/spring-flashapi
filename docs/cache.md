@@ -98,7 +98,7 @@ This lets you configure per-entity TTL, eviction policies, and size limits in yo
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `cache` | boolean | `false` | Enable caching for this entity |
-| `cacheTtl` | int | `300` | TTL hint in seconds (used by providers that support it) |
+| `cacheTtl` | int | `300` | Lifetime of an entry in seconds, whatever the cache provider |
 
 ```java
 // Cache enabled, 5-minute TTL
@@ -133,7 +133,7 @@ spring:
 spring.cache.type=simple
 ```
 
-Uses `ConcurrentHashMap`. No TTL, no eviction, no size limit. Fine for local dev, **not for production**.
+Uses `ConcurrentHashMap`. `cacheTtl` is applied on read, but there is no eviction and no size limit. Fine for local dev, **not for production**.
 
 ### Caffeine (recommended for single-instance production)
 
@@ -324,7 +324,7 @@ Depends on your provider. Simple and Caffeine are per-JVM. Redis is shared acros
 
 **Q: What if I want different TTLs per entity?**
 
-The `cacheTtl` attribute is a hint. Whether it's enforced depends on your provider. With Caffeine's global spec, all caches share the same TTL. For per-cache TTL, use a custom `CacheManager`:
+FlashAPI never serves an entry older than the entity's `cacheTtl`. Your provider can expire it earlier, or free the memory: with Caffeine's global spec, all caches share the same TTL. For per-cache TTL, use a custom `CacheManager`:
 
 ```java
 @Bean

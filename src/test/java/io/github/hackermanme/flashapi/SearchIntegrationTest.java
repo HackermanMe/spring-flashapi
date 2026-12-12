@@ -70,11 +70,11 @@ class SearchIntegrationTest {
 
     @Test
     @Order(4)
-    void searchAcrossMultipleStringFields() throws Exception {
-        // "APPLE" appears in internalCode field
+    void searchIgnoresWriteOnlyFields() throws Exception {
+        // "APPLE" only appears in internalCode, which is never returned and so must not be guessable
         mvc.perform(get("/api/products").param("search", "APPLE"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(2)));
+                .andExpect(jsonPath("$.data", hasSize(0)));
     }
 
     @Test

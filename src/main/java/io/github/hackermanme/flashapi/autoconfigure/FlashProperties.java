@@ -97,6 +97,8 @@ public class FlashProperties {
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
 
+        /** @deprecated never applied: the table is always {@code flash_audit_log}. */
+        @Deprecated
         public String getTableName() { return tableName; }
         public void setTableName(String tableName) { this.tableName = tableName; }
     }
@@ -147,6 +149,11 @@ public class FlashProperties {
 
     public static class WebSocketProperties {
         private boolean enabled = true;
+        /** Origins allowed to open a WebSocket. Empty means same origin only. */
+        private List<String> allowedOrigins = new ArrayList<>();
+
+        public List<String> getAllowedOrigins() { return allowedOrigins; }
+        public void setAllowedOrigins(List<String> allowedOrigins) { this.allowedOrigins = allowedOrigins; }
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }

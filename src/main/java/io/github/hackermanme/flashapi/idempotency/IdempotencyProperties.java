@@ -8,7 +8,8 @@ public class IdempotencyProperties {
     private boolean enabled = false;
     private int ttlHours = 24;
     private int cleanupIntervalHours = 6;
-    private int maxBodySize = 10240;
+    /** Larger request bodies sent with an Idempotency-Key are refused (413). */
+    private int maxBodySize = 1048576;
 
     public boolean isEnabled() {
         return enabled;

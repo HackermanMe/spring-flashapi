@@ -77,13 +77,14 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.base-path` | String | `/api` | URL prefix for all generated endpoints |
 | `flashapi.default-page-size` | int | `20` | Default number of items per page |
 | `flashapi.max-page-size` | int | `100` | Maximum allowed page size (caps the `?size=` param) |
+| `flashapi.websocket.allowed-origins` | List | empty | Origins allowed to open the WebSocket (empty: same origin only) |
 
 ### Audit
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `flashapi.audit.enabled` | boolean | `true` | Global toggle for audit trail |
-| `flashapi.audit.table-name` | String | `flash_audit_log` | JPA table name for audit entries |
+| `flashapi.audit.table-name` | String | `flash_audit_log` | Deprecated, never applied: the table is always `flash_audit_log` |
 
 ### Soft Delete
 

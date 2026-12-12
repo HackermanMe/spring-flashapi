@@ -44,6 +44,8 @@ public final class FlashRouteRegistrar {
     private final TenantResolver tenantResolver;
     private final FeatureGuardHandler featureGuardHandler;
     private final String basePath;
+    private final int defaultPageSize;
+    private final int maxPageSize;
     private final Set<String> existingMappings;
 
     public FlashRouteRegistrar(RequestMappingHandlerMapping handlerMapping,
@@ -57,7 +59,7 @@ public final class FlashRouteRegistrar {
                                SecurityEvaluator securityEvaluator,
                                TenantResolver tenantResolver,
                                FeatureGuardHandler featureGuardHandler,
-                               String basePath) {
+                               String basePath, int defaultPageSize, int maxPageSize) {
         this.handlerMapping = handlerMapping;
         this.crudService = crudService;
         this.serviceResolver = serviceResolver;
@@ -70,6 +72,8 @@ public final class FlashRouteRegistrar {
         this.tenantResolver = tenantResolver;
         this.featureGuardHandler = featureGuardHandler;
         this.basePath = normalizePath(basePath);
+        this.defaultPageSize = defaultPageSize;
+        this.maxPageSize = maxPageSize;
         this.existingMappings = snapshotExistingMappings();
     }
 
@@ -77,7 +81,8 @@ public final class FlashRouteRegistrar {
         for (EntityMetadata meta : entities) {
             FlashCrudOperations<Object, Object> custom = serviceResolver.resolve(meta);
             FlashController controller = new FlashController(
-                    meta, crudService, custom, exportHandler, bulkHandler, relationExpander, cacheManager);
+                    meta, crudService, custom, exportHandler, bulkHandler, relationExpander, cacheManager,
+                    securityEvaluator, defaultPageSize, maxPageSize);
             registerEntity(meta, controller);
         }
     }
