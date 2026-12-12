@@ -39,6 +39,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import io.github.hackermanme.flashapi.health.HealthCheckController;
+import io.github.hackermanme.flashapi.health.ReadinessListener;
+import javax.sql.DataSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationContext;
@@ -165,13 +169,13 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public FeatureGuardHandler flashFeatureGuardHandler() {
+    public FeatureGuardHandler flashFeatureGuardHandler(SoftDeleteHandler softDeleteHandler) {
         PlanLimitResolver resolver = null;
         try {
             resolver = context.getBean(PlanLimitResolver.class);
         } catch (Exception ignored) {
         }
-        return new FeatureGuardHandler(entityManager, resolver);
+        return new FeatureGuardHandler(entityManager, resolver, softDeleteHandler);
     }
 
     @Bean
@@ -191,6 +195,21 @@ public class FlashAutoConfiguration {
             }
         }
         return new SecurityEvaluator();
+    }
+
+    // opt-in: /health and /ready could clash with routes the application already has
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(name = "flashapi.health.enabled", havingValue = "true")
+    public HealthCheckController flashHealthCheckController(DataSource dataSource) {
+        return new HealthCheckController(dataSource);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(name = "flashapi.health.enabled", havingValue = "true")
+    public ReadinessListener flashReadinessListener(HealthCheckController healthCheckController) {
+        return new ReadinessListener(healthCheckController);
     }
 
     private volatile boolean initialized = false;
@@ -238,6 +257,12 @@ public class FlashAutoConfiguration {
         SecurityEvaluator securityEvaluator = context.getBean(SecurityEvaluator.class);
         TenantResolver tenantResolver = context.getBean(TenantResolver.class);
         FeatureGuardHandler featureGuardHandler = context.getBean(FeatureGuardHandler.class);
+        if (tenantResolver instanceof HeaderTenantResolver
+                && entities.stream().anyMatch(EntityMetadata::isMultiTenant)) {
+            log.warn("FlashAPI: the tenant is read from a header that any client can set. " +
+                    "Register your own TenantResolver bean, or have a trusted proxy overwrite '{}'.",
+                    properties.getTenant().getHeaderName());
+        }
         FlashRouteRegistrar registrar = new FlashRouteRegistrar(
                 handlerMapping, crudService, serviceResolver, exportHandler, bulkHandler,
                 relationExpander, cacheManager, rateLimiter, securityEvaluator, tenantResolver,

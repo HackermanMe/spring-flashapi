@@ -21,6 +21,13 @@ Forget just once → data leaks between schools.
 
 ---
 
+## Security: who chooses the tenant?
+
+The default resolver reads the `X-Tenant-Id` header, which **any client can set**. Isolation is only as strong as that value. In production, do one of these:
+
+- register your own `TenantResolver` that derives the tenant from the authenticated user;
+- or have a trusted proxy overwrite the header, and make the application unreachable without the proxy.
+
 ## Quick Start
 
 ### 1. Add a tenant field to your entity

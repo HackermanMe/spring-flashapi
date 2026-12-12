@@ -229,6 +229,7 @@ public class GenericCrudService {
                 : entityManager.find(meta.resolvedEntityClass(), id);
         if (instance == null) return Optional.empty();
         if (!tenantHandler.belongsToCurrentTenant(meta, instance)) return Optional.empty();
+        if (meta.softDelete() && softDeleteHandler.isDeleted(meta, instance)) return Optional.empty();
 
         // Snapshot before for audit diff
         Map<String, Object> beforeSnapshot = meta.auditTrackFields() ? snapshot(meta, instance) : null;
@@ -266,6 +267,7 @@ public class GenericCrudService {
                 : entityManager.find(meta.resolvedEntityClass(), id);
         if (instance == null) return false;
         if (!tenantHandler.belongsToCurrentTenant(meta, instance)) return false;
+        if (meta.softDelete() && softDeleteHandler.isDeleted(meta, instance)) return false;
 
         HttpServletRequest request = getCurrentRequest();
         hookRegistry.invokeHooks(FlashBeforeDelete.class, instance, request);

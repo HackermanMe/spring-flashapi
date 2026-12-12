@@ -99,7 +99,8 @@ public final class FlashEndpointHandler {
                 return null;
             }
 
-            if ("create".equals(operation) && featureGuardHandler != null) {
+            // a restore brings a record back into the count
+            if (("create".equals(operation) || "restore".equals(operation)) && featureGuardHandler != null) {
                 featureGuardHandler.checkLimit(controller.getMetadata(), request);
             }
 

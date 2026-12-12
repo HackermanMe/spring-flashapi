@@ -106,14 +106,8 @@ public class SecurityEvaluator {
             return SecurityResult.UNAUTHENTICATED;
         }
 
-        String[] adminRoles = metadata.ownerAdminRoles();
-        if (adminRoles.length > 0) {
-            Collection<String> authorities = getCurrentAuthorities();
-            for (String role : adminRoles) {
-                if (authorities.contains(role) || authorities.contains("ROLE_" + role)) {
-                    return SecurityResult.ALLOWED;
-                }
-            }
+        if (isOwnerAdmin(metadata)) {
+            return SecurityResult.ALLOWED;
         }
 
         try {
@@ -142,6 +136,17 @@ public class SecurityEvaluator {
         }
 
         return SecurityResult.FORBIDDEN;
+    }
+
+    /** Whether the current user may put this value in the owner field of a record. */
+    public boolean mayAssignOwner(EntityMetadata metadata, Object ownerValue) {
+        if (getCurrentPrincipal() == null) return false;
+        return isOwnerAdmin(metadata) || identifiersMatch(resolvePrincipalIdentifier(), ownerValue);
+    }
+
+    private boolean isOwnerAdmin(EntityMetadata metadata) {
+        String[] adminRoles = metadata.ownerAdminRoles();
+        return adminRoles.length > 0 && hasAny(getCurrentAuthorities(), adminRoles);
     }
 
     private Object extractOwnerIdentifier(EntityMetadata metadata, Object ownerValue) throws IllegalAccessException {

@@ -1,11 +1,16 @@
 package io.github.hackermanme.flashapi.guard;
 
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.servlet.http.HttpServletRequest;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Enforces record-count limits before CREATE operations.
@@ -16,8 +21,12 @@ public class FeatureGuardHandler {
     private final EntityManager entityManager;
     private final PlanLimitResolver planLimitResolver;
 
-    public FeatureGuardHandler(EntityManager entityManager, PlanLimitResolver planLimitResolver) {
+    private final SoftDeleteHandler softDeleteHandler;
+
+    public FeatureGuardHandler(EntityManager entityManager, PlanLimitResolver planLimitResolver,
+                               SoftDeleteHandler softDeleteHandler) {
         this.entityManager = entityManager;
+        this.softDeleteHandler = softDeleteHandler;
         this.planLimitResolver = planLimitResolver;
     }
 
@@ -50,9 +59,14 @@ public class FeatureGuardHandler {
         CriteriaQuery<Long> query = cb.createQuery(Long.class);
         var root = query.from(meta.resolvedEntityClass());
         query.select(cb.count(root));
+        List<Predicate> predicates = new ArrayList<>();
         if (meta.isMultiTenant() && TenantContext.get() != null) {
-            query.where(cb.equal(root.get(meta.tenantField()), TenantContext.get()));
+            predicates.add(cb.equal(root.get(meta.tenantField()), TenantContext.get()));
         }
+        if (meta.softDelete()) {
+            predicates.add(softDeleteHandler.notDeleted(cb, root));
+        }
+        query.where(predicates.toArray(Predicate[]::new));
         return entityManager.createQuery(query).getSingleResult();
     }
 }

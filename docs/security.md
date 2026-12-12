@@ -208,6 +208,10 @@ register a FlashPrincipalResolver bean. See docs/security.md
 | Owner field is null | 403 Forbidden (fail closed) |
 | No authentication | 401 Unauthorized |
 
+### Assigning an owner
+
+Only `ownerAdminRoles` may set the owner field to someone else, on create or update. Another user who sends a different owner gets **403**. Leaving the field out is allowed.
+
 ### Error Response
 
 ```json
