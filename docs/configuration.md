@@ -80,6 +80,9 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.websocket.allowed-origins` | List | empty | Origins allowed to open the WebSocket (empty: same origin only) |
 | `flashapi.health.enabled` | boolean | `false` | Expose `/health` (liveness) and `/ready` (readiness, checks the database) |
 | `flashapi.tenant.trust-header` | boolean | `false` | Accept the tenant sent in the header by clients (see multi-tenancy.md) |
+| `flashapi.tenant.source` | enum | `header` | `header`, `jwt-claim` or `issuer` (see multi-tenancy.md) |
+| `flashapi.tenant.claim` | String | `tenant_id` | Claim read by `jwt-claim` |
+| `flashapi.tenant.issuer-pattern` | String | | Regex with a `tenant` group, for `issuer` |
 | `flashapi.permissions.cache-seconds` | int | `30` | How long a `PermissionResolver` answer is reused (see security.md) |
 
 ### Audit

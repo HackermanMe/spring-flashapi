@@ -128,6 +128,18 @@ public class FlashProperties {
 
         /** Clients can set the header themselves: enable only behind a proxy that overwrites it. */
         private boolean trustHeader = false;
+        private Source source = Source.HEADER;
+        private String claim = "tenant_id";
+        private String issuerPattern;
+
+        public enum Source { HEADER, JWT_CLAIM, ISSUER }
+
+        public Source getSource() { return source; }
+        public void setSource(Source source) { this.source = source; }
+        public String getClaim() { return claim; }
+        public void setClaim(String claim) { this.claim = claim; }
+        public String getIssuerPattern() { return issuerPattern; }
+        public void setIssuerPattern(String issuerPattern) { this.issuerPattern = issuerPattern; }
 
         public boolean isTrustHeader() { return trustHeader; }
         public void setTrustHeader(boolean trustHeader) { this.trustHeader = trustHeader; }
