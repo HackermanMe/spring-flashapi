@@ -50,7 +50,7 @@ public final class ExportEndpoint {
                                     @RequestParam Map<String, String> params) throws IOException {
         ExportDataset<?> dataset = datasets.get(id);
         if (dataset == null) throw new FlashApiException(ErrorCode.NOT_FOUND, id);
-        return gate.pass(dataset.permission(), request, () -> {
+        return gate.pass(dataset.permission(), id, "export", request, () -> {
             Map<String, String> filters = new HashMap<>(params);
             ExportFormat format = ExportFormat.require(filters.remove("format"));
             if (!dataset.filters().containsAll(filters.keySet())) {

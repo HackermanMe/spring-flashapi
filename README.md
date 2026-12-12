@@ -414,6 +414,7 @@ flashapi.websocket.enabled=true
 | [Lifecycle Hooks](docs/lifecycle-hooks.md) | Inject business logic at CRUD events |
 | [Cache](docs/cache.md) | Intelligent response caching |
 | [Rate Limiting](docs/rate-limiting.md) | Per-IP rate limiting |
+| [Observability](docs/observability.md) | Correlation id, metrics per entity and operation, traces |
 | [Feature Guard](docs/feature-guard.md) | Record-count limits & SaaS plan enforcement |
 | [Search](docs/search.md) | Full-text search across fields |
 | [OpenAPI](docs/openapi.md) | Auto-generated Swagger UI & spec |

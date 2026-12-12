@@ -1,5 +1,14 @@
 package io.github.hackermanme.flashapi.webhook;
 
+import io.github.hackermanme.flashapi.observability.Correlation;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.transport.SenderContext;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
@@ -37,9 +46,19 @@ public final class WebhookDispatcher {
     private final Duration timeout;
     private final HttpClient httpClient;
     private final ExecutorService executor;
+    private final String secret;
+    private final ObservationRegistry observations;
     private volatile MetricsCollector metricsCollector;
 
     public WebhookDispatcher(List<String> urls, int maxRetries, int timeoutSeconds) {
+        this(urls, maxRetries, timeoutSeconds, null, ObservationRegistry.NOOP);
+    }
+
+    /** @param secret signs the requests, null to send them unsigned */
+    public WebhookDispatcher(List<String> urls, int maxRetries, int timeoutSeconds, String secret,
+                             ObservationRegistry observations) {
+        this.secret = secret;
+        this.observations = observations;
         this.urls = urls != null ? List.copyOf(urls) : List.of();
         this.maxRetries = maxRetries;
         this.timeout = Duration.ofSeconds(timeoutSeconds);
@@ -63,8 +82,10 @@ public final class WebhookDispatcher {
         WebhookEvent payload = new WebhookEvent(
                 event, meta.entityName(), entityId, data, Instant.now());
 
+        String correlationId = Correlation.current();
+        Observation origin = observations.getCurrentObservation();
         for (String url : urls) {
-            executor.submit(() -> deliver(url, payload));
+            executor.submit(() -> deliver(url, payload, correlationId, origin));
         }
     }
 
@@ -73,29 +94,30 @@ public final class WebhookDispatcher {
         return Arrays.asList(meta.webhookEvents()).contains(event);
     }
 
-    private void deliver(String url, WebhookEvent payload) {
+    private void deliver(String url, WebhookEvent payload, String correlationId, Observation origin) {
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             try {
-                String body = mapper.writeValueAsString(payload);
-                HttpRequest request = HttpRequest.newBuilder()
+                byte[] body = mapper.writeValueAsBytes(payload);
+                HttpRequest.Builder request = HttpRequest.newBuilder()
                         .uri(URI.create(url))
                         .timeout(timeout)
                         .header("Content-Type", "application/json")
                         .header("X-FlashAPI-Event", payload.event())
                         .header("X-FlashAPI-Entity", payload.entity())
-                        .POST(HttpRequest.BodyPublishers.ofString(body))
-                        .build();
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+                if (secret != null) request.header("X-FlashAPI-Signature", "sha256=" + signature(body));
+                if (correlationId != null) request.header("X-Correlation-Id", correlationId);
 
-                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                int status = send(request, payload, origin);
+                if (isSuccess(status)) {
                     log.debug("Webhook delivered: {} {} → {} ({})",
-                            payload.event(), payload.entity(), url, response.statusCode());
+                            payload.event(), payload.entity(), url, status);
                     if (metricsCollector != null) metricsCollector.recordWebhookSent();
                     return;
                 }
 
                 log.warn("Webhook failed: {} {} → {} (HTTP {}), attempt {}/{}",
-                        payload.event(), payload.entity(), url, response.statusCode(),
+                        payload.event(), payload.entity(), url, status,
                         attempt + 1, maxRetries + 1);
             } catch (Exception e) {
                 log.warn("Webhook error: {} {} → {}, attempt {}/{}: {}",
@@ -114,6 +136,41 @@ public final class WebhookDispatcher {
             }
         }
         if (metricsCollector != null) metricsCollector.recordWebhookFailed();
+    }
+
+    /** One attempt, measured apart from the waiting between two of them. */
+    private int send(HttpRequest.Builder request, WebhookEvent payload, Observation origin)
+            throws IOException, InterruptedException {
+        // a sender context lets tracing add its own headers to the request
+        SenderContext<HttpRequest.Builder> context = new SenderContext<>(HttpRequest.Builder::setHeader);
+        context.setCarrier(request);
+        Observation observation = Observation.createNotStarted("flashapi.webhook", () -> context, observations)
+                .contextualName(payload.entity() + " webhook")
+                .lowCardinalityKeyValue("entity", payload.entity())
+                .lowCardinalityKeyValue("event", payload.event())
+                .parentObservation(origin)
+                .start();
+        String outcome = "ERROR";
+        try {
+            int status = httpClient.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+            if (isSuccess(status)) outcome = "SUCCESS";
+            return status;
+        } catch (IOException | InterruptedException e) {
+            observation.error(e);
+            throw e;
+        } finally {
+            observation.lowCardinalityKeyValue("outcome", outcome).stop();
+        }
+    }
+
+    private static boolean isSuccess(int status) {
+        return status >= 200 && status < 300;
+    }
+
+    private String signature(byte[] body) throws GeneralSecurityException {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return HexFormat.of().formatHex(mac.doFinal(body));
     }
 
     private Map<String, Object> serializeEntity(EntityMetadata meta, Object entity) {

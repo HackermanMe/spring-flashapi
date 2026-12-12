@@ -48,7 +48,7 @@ public final class ImportEndpoint {
     public ResponseEntity<?> template(HttpServletRequest request, HttpServletResponse response,
                                       @RequestParam(value = "format", defaultValue = "csv") String format)
             throws IOException {
-        return pass(request, response, () -> exportHandler.template(dataset.id(),
+        return pass("importTemplate", request, response, () -> exportHandler.template(dataset.id(),
                 dataset.columns().stream().map(ImportColumn::name).toList(), ExportFormat.require(format, ExportFormat.CSV, ExportFormat.XLSX), response));
     }
 
@@ -60,7 +60,7 @@ public final class ImportEndpoint {
             throws IOException {
         var options = new ImportHandler.Options(oneOf("dryRun", dryRun, "false", "true"),
                 oneOf("mode", mode, "all", "partial"), oneOf("report", report, "json", "csv"));
-        return pass(request, response, () -> {
+        return pass("import", request, response, () -> {
             ResponseEntity<?> result = importHandler.load(dataset,
                     metadata != null ? metadata.entityName() : dataset.id(), file, options,
                     securityEvaluator.currentActor(), rows -> {
@@ -71,11 +71,11 @@ public final class ImportEndpoint {
         });
     }
 
-    private ResponseEntity<?> pass(HttpServletRequest request, HttpServletResponse response, RequestGate.Action action)
-            throws IOException {
+    private ResponseEntity<?> pass(String operation, HttpServletRequest request, HttpServletResponse response,
+                                   RequestGate.Action action) throws IOException {
         return metadata != null
-                ? gate.pass(metadata, CrudOperation.CREATE, request, response, action)
-                : gate.pass(dataset.permission(), request, action);
+                ? gate.pass(metadata, CrudOperation.CREATE, operation, request, response, action)
+                : gate.pass(dataset.permission(), dataset.id(), operation, request, action);
     }
 
     /** Whether the second choice was made; a typo must not turn a dry run into a real import. */

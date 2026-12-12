@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.controller;
 
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
@@ -25,29 +28,57 @@ public final class RequestGate {
     private final SecurityEvaluator securityEvaluator;
     private final FlashRateLimiter rateLimiter;
     private final boolean multiTenant;
+    private final ObservationRegistry observations;
+    private final ErrorMessages errorMessages;
 
     /** @param multiTenant whether the application has multi-tenant entities */
     public RequestGate(RequestPartition partition, SecurityEvaluator securityEvaluator, FlashRateLimiter rateLimiter,
-                       boolean multiTenant) {
+                       boolean multiTenant, ObservationRegistry observations, ErrorMessages errorMessages) {
         this.partition = partition;
         this.securityEvaluator = securityEvaluator;
         this.rateLimiter = rateLimiter;
         this.multiTenant = multiTenant;
+        this.observations = observations;
+        this.errorMessages = errorMessages;
     }
 
-    /** For an entity, under its own rules. */
-    ResponseEntity<?> pass(EntityMetadata meta, CrudOperation operation, HttpServletRequest request,
+    /**
+     * For an entity, under its own rules.
+     *
+     * @param name of the operation, for the metrics
+     */
+    ResponseEntity<?> pass(EntityMetadata meta, CrudOperation operation, String name, HttpServletRequest request,
                            HttpServletResponse response, Action action) throws IOException {
-        return pass(request, meta.isMultiTenant(), () -> securityEvaluator.evaluate(meta, operation),
-                () -> {
+        return observe(meta.entityName(), name, () -> pass(request, meta.isMultiTenant(),
+                () -> securityEvaluator.evaluate(meta, operation), () -> {
                     requireRate(meta, request, response);
                     return action.run();
-                });
+                }));
     }
 
     /** For an application dataset: nothing but its permission tells who may use it. */
-    ResponseEntity<?> pass(String permission, HttpServletRequest request, Action action) throws IOException {
-        return pass(request, multiTenant, () -> securityEvaluator.evaluateRoles(permission), action);
+    ResponseEntity<?> pass(String permission, String dataset, String name, HttpServletRequest request, Action action)
+            throws IOException {
+        return observe(dataset, name, () ->
+                pass(request, multiTenant, () -> securityEvaluator.evaluateRoles(permission), action));
+    }
+
+    private ResponseEntity<?> observe(String entity, String operation, Action action) throws IOException {
+        Observation observation = Observation.start("flashapi.operation", observations)
+                .contextualName(entity + " " + operation)
+                .lowCardinalityKeyValue("entity", entity)
+                .lowCardinalityKeyValue("operation", operation);
+        String outcome = "SUCCESS";
+        try (Observation.Scope scope = observation.openScope()) {
+            return action.run();
+        } catch (Exception | Error e) {
+            ErrorCode code = errorMessages.code(e);
+            outcome = code.name();
+            if (code.status() >= 500) observation.error(e);
+            throw e;
+        } finally {
+            observation.lowCardinalityKeyValue("outcome", outcome).stop();
+        }
     }
 
     private ResponseEntity<?> pass(HttpServletRequest request, boolean tenantRequired,

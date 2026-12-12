@@ -10,6 +10,7 @@ Every error FlashAPI sends is a problem document ([RFC 9457](https://www.rfc-edi
   "detail": "Product not found",
   "instance": "/api/products/99",
   "code": "NOT_FOUND",
+  "correlationId": "8f14e45f-ceea-467f-9a36-dedd4bea2543",
   "error": "Product not found"
 }
 ```
@@ -19,6 +20,7 @@ Every error FlashAPI sends is a problem document ([RFC 9457](https://www.rfc-edi
 | `code` | Decide what to do. It never changes |
 | `detail` | Show something to the user. It is written in their language |
 | `details` | Point at the refused fields: `[{ "field": "price", "message": "must be greater than 0" }]` |
+| `correlationId` | Find the request in your logs (see [observability.md](observability.md)) |
 | `error` | Same text as `detail`, kept for clients written before 4.0. Deprecated |
 
 Some codes add a member: `limit` and `entity` (`RECORD_LIMIT_EXCEEDED`), `retryAfter` (`RATE_LIMITED`).

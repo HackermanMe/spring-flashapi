@@ -110,6 +110,7 @@ flashapi.webhook.timeout-seconds=10
 | `flashapi.webhook.urls` | List<String> | `[]` (empty = disabled) | URLs to POST events to |
 | `flashapi.webhook.max-retries` | int | `3` | Max retry attempts on failure |
 | `flashapi.webhook.timeout-seconds` | int | `10` | HTTP connect/read timeout per attempt |
+| `flashapi.webhook.secret` | String | | Signs every request (see [Verifying the signature](#verifying-the-signature)) |
 
 ---
 
@@ -142,6 +143,27 @@ flashapi.webhook.timeout-seconds=10
 | `Content-Type` | `application/json` |
 | `X-FlashAPI-Event` | Event type (CREATE, UPDATE, DELETE) |
 | `X-FlashAPI-Entity` | Entity name |
+| `X-FlashAPI-Signature` | `sha256=` and the HMAC-SHA256 of the body, when `flashapi.webhook.secret` is set |
+| `X-Correlation-Id` | Id of the request that caused the event (see [observability.md](observability.md)) |
+
+### Verifying the signature
+
+Set a secret, the same on both sides:
+
+```properties
+flashapi.webhook.secret=${WEBHOOK_SECRET}
+```
+
+The receiver computes the signature over the raw body, before parsing it, and compares in constant time:
+
+```java
+Mac mac = Mac.getInstance("HmacSHA256");
+mac.init(new SecretKeySpec(secret.getBytes(UTF_8), "HmacSHA256"));
+String expected = "sha256=" + HexFormat.of().formatHex(mac.doFinal(body));
+boolean authentic = MessageDigest.isEqual(expected.getBytes(UTF_8), signature.getBytes(UTF_8));
+```
+
+The signature does not prevent someone from sending a captured request again: refuse events whose `timestamp` is too old.
 
 ---
 
@@ -231,19 +253,19 @@ Only fire on modifications, not creation.
 
 ## Custom WebhookDispatcher
 
-Replace the default dispatcher to add signing, filtering, or queue-based delivery:
+Replace the default dispatcher to add filtering or queue-based delivery:
 
 ```java
 @Component
-public class SignedWebhookDispatcher extends WebhookDispatcher {
+public class QueueWebhookDispatcher extends WebhookDispatcher {
 
-    public SignedWebhookDispatcher() {
+    public QueueWebhookDispatcher() {
         super(List.of(), 0, 10); // URLs managed internally
     }
 
     @Override
     public void dispatch(EntityMetadata meta, String event, Object entity) {
-        // Add HMAC signature, push to SQS, etc.
+        // Push to SQS, Kafka, etc.
     }
 }
 ```
@@ -284,7 +306,7 @@ No. Webhooks fire after the transaction commits. If the transaction rolls back, 
 
 **Q: Can I verify webhook authenticity?**
 
-Not built-in. Implement a custom `WebhookDispatcher` that adds an HMAC signature header. Your receiver verifies the signature.
+Yes. Set `flashapi.webhook.secret` and check the `X-FlashAPI-Signature` header (see [Verifying the signature](#verifying-the-signature)).
 
 **Q: What about ordering?**
 

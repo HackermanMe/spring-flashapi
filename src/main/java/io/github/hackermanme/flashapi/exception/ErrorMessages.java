@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.exception;
 
+import io.github.hackermanme.flashapi.observability.Correlation;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.PersistenceException;
@@ -72,18 +73,31 @@ public final class ErrorMessages {
         problem.setProperty("code", failure.code());
         // the name this text had before 4.0
         problem.setProperty("error", failure.message());
+        if (Correlation.current() != null) problem.setProperty("correlationId", Correlation.current());
         if (!failure.details().isEmpty()) problem.setProperty("details", failure.details());
         failure.properties().forEach(problem::setProperty);
         return problem;
     }
 
     public Failure explain(Throwable thrown) {
+        Failure known = recognize(thrown);
+        if (known != null) return known;
+        log.error("FlashAPI: unexpected failure", thrown);
+        return new Failure(ErrorCode.INTERNAL_ERROR, text(ErrorCode.INTERNAL_ERROR));
+    }
+
+    /** The code the client receives, without logging the failure. */
+    public ErrorCode code(Throwable thrown) {
+        Failure known = recognize(thrown);
+        return known != null ? known.code() : ErrorCode.INTERNAL_ERROR;
+    }
+
+    private Failure recognize(Throwable thrown) {
         for (Throwable cause = thrown; cause != null; cause = isWrapper(cause) ? cause.getCause() : null) {
             Failure known = known(cause);
             if (known != null) return known;
         }
-        log.error("FlashAPI: unexpected failure", thrown);
-        return new Failure(ErrorCode.INTERNAL_ERROR, text(ErrorCode.INTERNAL_ERROR));
+        return null;
     }
 
     /** What transactions and persistence put around the real cause. Anything else is not to be trusted. */
