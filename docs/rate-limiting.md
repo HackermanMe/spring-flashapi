@@ -46,11 +46,12 @@ Retry-After: 60
 X-RateLimit-Limit: 100
 X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 60
-Content-Type: application/json
+Content-Type: application/problem+json
 
 {
-  "error": "Rate limit exceeded",
   "status": 429,
+  "code": "RATE_LIMITED",
+  "detail": "Rate limit exceeded",
   "retryAfter": 60
 }
 ```
@@ -103,7 +104,7 @@ curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api/products
 
 # Request 4: rate limited
 curl -s -w "\nHTTP %{http_code}\n" http://localhost:8080/api/products
-# {"error":"Rate limit exceeded","retryAfter":60}
+# {"status":429,"code":"RATE_LIMITED","detail":"Rate limit exceeded","retryAfter":60}
 # HTTP 429
 
 # With verbose headers:

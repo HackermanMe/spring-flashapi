@@ -1,12 +1,13 @@
 package io.github.hackermanme.flashapi.controller;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.export.ExportDataset;
 import io.github.hackermanme.flashapi.export.ExportFormat;
 import io.github.hackermanme.flashapi.export.ExportHandler;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -48,16 +49,12 @@ public final class ExportEndpoint {
                                     @PathVariable("dataset") String id,
                                     @RequestParam Map<String, String> params) throws IOException {
         ExportDataset<?> dataset = datasets.get(id);
-        if (dataset == null) return RequestGate.error(HttpStatus.NOT_FOUND, "Unknown export: " + id);
+        if (dataset == null) throw new FlashApiException(ErrorCode.NOT_FOUND, id);
         return gate.pass(dataset.permission(), request, () -> {
             Map<String, String> filters = new HashMap<>(params);
-            ExportFormat format = ExportFormat.fromParam(filters.remove("format"));
-            if (format == null) {
-                return RequestGate.error(HttpStatus.BAD_REQUEST,
-                        "Invalid or missing 'format' parameter. Supported: csv, xlsx, pdf");
-            }
+            ExportFormat format = ExportFormat.require(filters.remove("format"));
             if (!dataset.filters().containsAll(filters.keySet())) {
-                return RequestGate.error(HttpStatus.BAD_REQUEST, "Unknown filter. Supported: " + new TreeSet<>(dataset.filters()));
+                throw new FlashApiException(ErrorCode.UNKNOWN_FILTER, new TreeSet<>(dataset.filters()));
             }
             return exportHandler.export(dataset, format, filters, securityEvaluator.currentActor(), response);
         });

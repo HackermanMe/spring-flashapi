@@ -44,8 +44,10 @@ final class ExportTexts {
     }
 
     String text(String key, Object... args) {
-        String builtIn = new MessageFormat(defaults.getString(key), locale).format(args);
-        return messages.getMessage("flashapi.export." + key, args, builtIn, locale);
+        // asked without a default, which Spring would format a second time
+        String own = messages.getMessage("flashapi.export." + key, args, null, locale);
+        return own != null && !own.equals("flashapi.export." + key) ? own
+                : new MessageFormat(defaults.getString(key), locale).format(args);
     }
 
     String label(String exportId, String column) {

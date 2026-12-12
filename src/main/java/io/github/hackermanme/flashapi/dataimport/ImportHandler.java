@@ -1,11 +1,13 @@
 package io.github.hackermanme.flashapi.dataimport;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
+import io.github.hackermanme.flashapi.exception.ErrorMessages.Failure;
 import io.github.hackermanme.flashapi.audit.FlashDataImportedEvent;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.export.CsvExporter;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import jakarta.persistence.EntityManager;
-import jakarta.validation.ConstraintViolationException;
 import org.hibernate.Session;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,13 +46,12 @@ public final class ImportHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ImportHandler.class);
     private static final int FLUSHED_ROWS = 100;
-    private static final boolean VALIDATION = ClassUtils.isPresent(
-            "jakarta.validation.ConstraintViolationException", ImportHandler.class.getClassLoader());
 
     private final int maxRows;
     private final TransactionOperations transaction;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher events;
+    private final ErrorMessages messages;
 
     /** @param partial keep the valid rows instead of refusing the whole file */
     public record Options(boolean dryRun, boolean partial, boolean csvReport) {}
@@ -58,14 +59,15 @@ public final class ImportHandler {
     /** @param number as a spreadsheet shows it: the header is row 1 */
     private record Row(int number, Map<String, Object> values) {}
 
-    private record RowError(int row, String column, String message) {}
+    private record RowError(int row, String column, ErrorCode code, String message) {}
 
     public ImportHandler(int maxRows, TransactionOperations transaction, EntityManager entityManager,
-                         ApplicationEventPublisher events) {
+                         ApplicationEventPublisher events, ErrorMessages messages) {
         this.maxRows = maxRows;
         this.transaction = transaction;
         this.entityManager = entityManager;
         this.events = events;
+        this.messages = messages;
     }
 
     /**
@@ -75,17 +77,12 @@ public final class ImportHandler {
     public ResponseEntity<?> load(ImportDataset dataset, String name, MultipartFile file, Options options,
                                   String actor, IntConsumer limit) throws IOException {
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("Send the file as multipart/form-data, in a part named 'file'");
+            throw new FlashApiException(ErrorCode.FILE_MISSING);
         }
         List<RowError> errors = new ArrayList<>();
         Table table = new Table(dataset, errors);
-        try {
-            read(file, table);
-        } catch (TooManyRowsException e) {
-            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-                    .body(Map.of("status", 413, "error", e.getMessage()));
-        }
-        if (table.columns == null) throw new IllegalArgumentException("The first row must hold the column names");
+        read(file, table);
+        if (table.columns == null) throw new FlashApiException(ErrorCode.HEADER_MISSING);
         limit.accept(table.total);
 
         int imported = options.partial() && !options.dryRun()
@@ -111,8 +108,7 @@ public final class ImportHandler {
         }
         if (!ClassUtils.isPresent("org.apache.poi.xssf.eventusermodel.XSSFReader",
                 ImportHandler.class.getClassLoader())) {
-            throw new IllegalArgumentException(
-                    "XLSX import requires Apache POI. Add 'org.apache.poi:poi-ooxml' to your dependencies.");
+            throw new FlashApiException(ErrorCode.FORMAT_UNAVAILABLE, "XLSX", "org.apache.poi:poi-ooxml");
         }
         Path copy = Files.createTempFile("flashapi-import", ".xlsx");
         try {
@@ -138,7 +134,7 @@ public final class ImportHandler {
                     dataset.importRow(row.values());
                     entityManager.flush();
                 } catch (RuntimeException e) {
-                    errors.addAll(explain(row, e));
+                    errors.addAll(explain(row.number(), e));
                     session.doWork(connection -> connection.rollback(savepoint));
                     entityManager.clear();
                 }
@@ -173,31 +169,17 @@ public final class ImportHandler {
                 transaction.executeWithoutResult(status -> dataset.importRow(row.values()));
                 imported++;
             } catch (RuntimeException e) {
-                errors.addAll(explain(row, e));
+                errors.addAll(explain(row.number(), e));
             }
         }
         return imported;
     }
 
-    private static List<RowError> explain(Row row, RuntimeException failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (VALIDATION && Violations.in(cause)) return Violations.explain(row, cause);
-        }
-        return List.of(new RowError(row.number(), null, ErrorMessages.of(failure)));
-    }
-
-    /** Apart, because Bean Validation is optional. */
-    private static final class Violations {
-
-        static boolean in(Throwable failure) {
-            return failure instanceof ConstraintViolationException;
-        }
-
-        static List<RowError> explain(Row row, Throwable failure) {
-            return ((ConstraintViolationException) failure).getConstraintViolations().stream()
-                    .map(v -> new RowError(row.number(), v.getPropertyPath().toString(), v.getMessage()))
-                    .toList();
-        }
+    private List<RowError> explain(int row, RuntimeException failure) {
+        Failure why = messages.explain(failure);
+        if (why.details().isEmpty()) return List.of(new RowError(row, null, why.code(), why.message()));
+        return why.details().stream()
+                .map(detail -> new RowError(row, detail.field(), why.code(), detail.message())).toList();
     }
 
     private static ResponseEntity<?> report(String id, Options options, int total, int imported,
@@ -224,6 +206,7 @@ public final class ImportHandler {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("row", error.row());
             if (error.column() != null) item.put("column", error.column());
+            item.put("code", error.code());
             item.put("message", error.message());
             return item;
         }).toList());
@@ -254,7 +237,7 @@ public final class ImportHandler {
                 return;
             }
             if (cells.stream().allMatch(cell -> cell.toString().isBlank())) return;
-            if (++total > maxRows) throw new TooManyRowsException(maxRows);
+            if (++total > maxRows) throw new FlashApiException(ErrorCode.TOO_MANY_ROWS, maxRows);
 
             int before = errors.size();
             Map<String, Object> values = new HashMap<>();
@@ -263,7 +246,7 @@ public final class ImportHandler {
                 ImportColumn column = i < columns.size() ? columns.get(i) : null;
                 if (column == null) {
                     if (!cell.toString().isBlank()) {
-                        errors.add(new RowError(number, null, "Cell " + (i + 1) + " has no column name"));
+                        errors.addAll(explain(number, new FlashApiException(ErrorCode.UNNAMED_COLUMN, i + 1)));
                     }
                     continue;
                 }
@@ -271,8 +254,8 @@ public final class ImportHandler {
                     Object value = Cells.convert(cell, column.type());
                     // nothing to put in a primitive: leave its default
                     if (value != null || !column.type().isPrimitive()) values.put(column.name(), value);
-                } catch (IllegalArgumentException e) {
-                    errors.add(new RowError(number, column.name(), e.getMessage()));
+                } catch (FlashApiException e) {
+                    errors.addAll(explain(number, e.on(column.name())));
                 }
             }
             if (errors.size() == before) rows.add(new Row(number, values));
@@ -285,14 +268,14 @@ public final class ImportHandler {
                 String name = cell.toString().trim();
                 ImportColumn column = known.get(name);
                 if (column == null && !name.isEmpty()) {
-                    throw new IllegalArgumentException("Unknown column '" + name + "'. Expected: " + known.keySet());
+                    throw new FlashApiException(ErrorCode.UNKNOWN_COLUMN, name, String.join(", ", known.keySet()));
                 }
                 if (column != null && !seen.add(name)) {
-                    throw new IllegalArgumentException("Column '" + name + "' appears twice");
+                    throw new FlashApiException(ErrorCode.DUPLICATE_COLUMN, name);
                 }
                 found.add(column);
             }
-            if (seen.isEmpty()) throw new IllegalArgumentException("The first row must hold the column names");
+            if (seen.isEmpty()) throw new FlashApiException(ErrorCode.HEADER_MISSING);
             return found;
         }
     }

@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.openapi;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.autoconfigure.FlashProperties;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
@@ -35,13 +36,17 @@ public final class OpenApiGenerator {
 
         Map<String, Object> paths = buildPaths();
         Map<String, Object> schemas = buildSchemas();
+        schemas.put("Problem", buildProblemSchema());
+        documentErrors(paths);
 
         if (!controllerEndpoints.isEmpty()) {
             mergeControllerPaths(paths, schemas);
         }
 
         spec.put("paths", paths);
-        spec.put("components", Map.of("schemas", schemas));
+        spec.put("components", Map.of("schemas", schemas, "responses", Map.of("Problem", Map.of(
+                "description", "The request is refused (RFC 9457)",
+                "content", Map.of("application/problem+json", Map.of("schema", ref("Problem")))))));
 
         if (!controllerEndpoints.isEmpty()) {
             spec.put("tags", buildTags());
@@ -204,6 +209,67 @@ public final class OpenApiGenerator {
         return tagList;
     }
 
+    /** Every generated operation fails the same way. */
+    @SuppressWarnings("unchecked")
+    private void documentErrors(Map<String, Object> paths) {
+        paths.replaceAll((path, item) -> {
+            Map<String, Object> operations = new LinkedHashMap<>((Map<String, Object>) item);
+            operations.replaceAll((method, value) -> {
+                Map<String, Object> operation = new LinkedHashMap<>((Map<String, Object>) value);
+                Map<String, Object> responses = new LinkedHashMap<>((Map<String, Object>) operation.get("responses"));
+                responses.put("default", Map.of("$ref", "#/components/responses/Problem"));
+                operation.put("responses", responses);
+                return operation;
+            });
+            return operations;
+        });
+    }
+
+    private Map<String, Object> buildProblemSchema() {
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("status", Map.of("type", "integer"));
+        props.put("title", Map.of("type", "string"));
+        props.put("detail", Map.of("type", "string", "description", "In the language of the request"));
+        props.put("instance", Map.of("type", "string"));
+        props.put("code", Map.of("type", "string", "enum", Arrays.stream(ErrorCode.values()).map(Enum::name).toList()));
+        props.put("details", Map.of("type", "array", "items", Map.of("type", "object", "properties",
+                Map.of("field", Map.of("type", "string"), "message", Map.of("type", "string")))));
+        return Map.of("type", "object", "properties", props);
+    }
+
+    private Map<String, Object> buildImportOperation(EntityMetadata meta) {
+        return Map.of("post", Map.of(
+                "summary", "Import " + meta.entityName() + " from a CSV or XLSX file",
+                "operationId", "import" + meta.entityName(),
+                "tags", List.of(meta.entityName()),
+                "parameters", List.of(
+                        choice("dryRun", "false", "true"), choice("mode", "all", "partial"),
+                        choice("report", "json", "csv")),
+                "requestBody", Map.of("required", true, "content", Map.of("multipart/form-data", Map.of("schema",
+                        Map.of("type", "object", "required", List.of("file"), "properties",
+                                Map.of("file", Map.of("type", "string", "format", "binary")))))),
+                "responses", Map.of(
+                        "200", Map.of("description", "Report: rows imported and rows refused"),
+                        "422", Map.of("description", "At least one row is refused, nothing was written"))
+        ));
+    }
+
+    private Map<String, Object> buildImportTemplateOperation(EntityMetadata meta) {
+        return Map.of("get", Map.of(
+                "summary", "Empty file to fill in and import",
+                "operationId", "importTemplate" + meta.entityName(),
+                "tags", List.of(meta.entityName()),
+                "parameters", List.of(choice("format", "csv", "xlsx")),
+                "responses", Map.of("200", Map.of("description", "File download"))
+        ));
+    }
+
+    /** The first value is the default one. */
+    private static Map<String, Object> choice(String name, String... values) {
+        return Map.of("name", name, "in", "query", "required", false,
+                "schema", Map.of("type", "string", "enum", List.of(values), "default", values[0]));
+    }
+
     private Map<String, Object> buildInfo() {
         var openapi = properties.getOpenapi();
         Map<String, Object> info = new LinkedHashMap<>();
@@ -231,6 +297,11 @@ public final class OpenApiGenerator {
             }
             if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST)) {
                 paths.put(collectionPath + "/export", buildExportOperation(meta));
+            }
+            if (properties.getImport().isEnabled() && meta.importable()
+                    && meta.isOperationAllowed(CrudOperation.CREATE)) {
+                paths.put(collectionPath + "/import", buildImportOperation(meta));
+                paths.put(collectionPath + "/import/template", buildImportTemplateOperation(meta));
             }
             if (meta.bulkEnabled() && (meta.isOperationAllowed(CrudOperation.CREATE)
                     || meta.isOperationAllowed(CrudOperation.UPDATE) || meta.isOperationAllowed(CrudOperation.DELETE))) {
@@ -379,7 +450,7 @@ public final class OpenApiGenerator {
                     "tags", List.of(meta.entityName()),
                     "requestBody", Map.of("required", true,
                             "content", jsonContent(Map.of("type", "array", "items", ref(meta.entityName() + "CreateInput")))),
-                    "responses", Map.of("200", Map.of("description", "Bulk result"))
+                    "responses", Map.of("201", Map.of("description", "Bulk result"))
             ));
         }
         if (meta.isOperationAllowed(CrudOperation.UPDATE)) {

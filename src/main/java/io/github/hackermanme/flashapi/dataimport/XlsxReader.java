@@ -1,5 +1,9 @@
 package io.github.hackermanme.flashapi.dataimport;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.apache.poi.openxml4j.exceptions.OpenXML4JException;
 import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackageAccess;
@@ -28,6 +32,7 @@ import java.util.function.Consumer;
  */
 final class XlsxReader {
 
+    private static final Logger log = LoggerFactory.getLogger(XlsxReader.class);
     private static final int MAX_COLUMNS = 16_384;
 
     private XlsxReader() {}
@@ -41,11 +46,12 @@ final class XlsxReader {
                 parser.setContentHandler(new SheetHandler(strings, rows));
                 parser.parse(new InputSource(sheet));
             }
-        } catch (TooManyRowsException e) {
+        } catch (FlashApiException e) {
             throw e;
         } catch (IOException | OpenXML4JException | SAXException | ParserConfigurationException
                  | RuntimeException e) {
-            throw new IllegalArgumentException("The file is not a readable .xlsx workbook", e);
+            log.debug("FlashAPI: unreadable workbook", e);
+            throw new FlashApiException(ErrorCode.FILE_UNREADABLE);
         }
     }
 
@@ -120,7 +126,7 @@ final class XlsxReader {
             int column = 0;
             for (int i = 0; i < reference.length() && Character.isLetter(reference.charAt(i)); i++) {
                 column = column * 26 + reference.charAt(i) - 'A' + 1;
-                if (column > MAX_COLUMNS) throw new IllegalArgumentException("Too many columns");
+                if (column > MAX_COLUMNS) throw new FlashApiException(ErrorCode.FILE_UNREADABLE);
             }
             return column - 1;
         }

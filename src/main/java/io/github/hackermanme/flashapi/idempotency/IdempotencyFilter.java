@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.idempotency;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
+import io.github.hackermanme.flashapi.exception.ProblemWriter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -22,9 +25,11 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     private static final Set<String> MUTABLE_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
 
     private final int maxBodySize;
+    private final ProblemWriter problems;
 
-    public IdempotencyFilter(int maxBodySize) {
+    public IdempotencyFilter(int maxBodySize, ProblemWriter problems) {
         this.maxBodySize = maxBodySize;
+        this.problems = problems;
     }
 
     @Override
@@ -46,7 +51,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         if (!isAsyncDispatch(request)) {
             byte[] body = request.getInputStream().readNBytes(maxBodySize + 1);
             if (body.length > maxBodySize) {
-                response.sendError(413, "Request body too large to be used with an Idempotency-Key");
+                problems.write(response, new FlashApiException(ErrorCode.BODY_TOO_LARGE));
                 return;
             }
             request.setAttribute(IdempotencyInterceptor.ATTR_BODY, new String(body, StandardCharsets.UTF_8));

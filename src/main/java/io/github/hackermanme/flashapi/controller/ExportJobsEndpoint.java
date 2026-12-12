@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.controller;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.export.ExportHandler;
 import io.github.hackermanme.flashapi.export.ExportJob;
 import io.github.hackermanme.flashapi.export.ExportJobs;
@@ -10,7 +12,6 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -45,8 +46,8 @@ public final class ExportJobsEndpoint {
     public ResponseEntity<?> download(HttpServletRequest request, @PathVariable("id") String id) {
         return withJob(request, id, job -> {
             if (job.status() != ExportJob.Status.DONE) {
-                return RequestGate.error(HttpStatus.CONFLICT, job.status() == ExportJob.Status.RUNNING
-                        ? "The export is not finished" : job.error());
+                throw new FlashApiException(job.status() == ExportJob.Status.RUNNING
+                        ? ErrorCode.EXPORT_NOT_READY : job.error());
             }
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_TYPE, job.format().contentType())
@@ -61,14 +62,15 @@ public final class ExportJobsEndpoint {
                                       Function<ExportJob, ResponseEntity<?>> answer) {
         return asUser(request, user -> jobs.find(id, user, TenantContext.get())
                 .<ResponseEntity<?>>map(answer)
-                .orElseGet(() -> RequestGate.error(HttpStatus.NOT_FOUND, "Export not found")));
+                .orElseThrow(() -> new FlashApiException(ErrorCode.NOT_FOUND, "Export")));
     }
 
     private ResponseEntity<?> asUser(HttpServletRequest request, Function<String, ResponseEntity<?>> answer) {
         try {
             partition.enter(request, false);
             String user = securityEvaluator.currentActor();
-            return user == null ? RequestGate.error(HttpStatus.UNAUTHORIZED, "Authentication required") : answer.apply(user);
+            if (user == null) throw new FlashApiException(ErrorCode.AUTHENTICATION_REQUIRED);
+            return answer.apply(user);
         } finally {
             partition.leave();
         }

@@ -4,6 +4,43 @@ This guide helps you upgrade between major versions of Spring FlashAPI.
 
 ---
 
+## v3.x → v4.0.0
+
+### Breaking Changes
+
+#### 1. Multi-tenant applications must say where the tenant comes from
+
+The `X-Tenant-Id` header can be set by anyone. An application with multi-tenant entities no longer starts until you choose:
+
+- `flashapi.tenant.source=jwt-claim` or `issuer`, to read it from the verified token
+- a `TenantResolver` bean of your own
+- `flashapi.tenant.trust-header=true`, only if a proxy you control overwrites the header
+
+See [multi-tenancy.md](multi-tenancy.md).
+
+#### 2. Errors follow RFC 9457
+
+Responses are now `application/problem+json`, with a stable `code` and a `detail` in the user's language. `status` and `error` are still there, so most clients keep working. What changed:
+
+| Before | Now |
+|--------|-----|
+| `error` always in English | In the language of the request. Test `code`, not the text |
+| Validation details as strings (`"price: must be positive"`) | Objects: `{"field": "price", "message": "must be positive"}` |
+| Idempotency errors as `{"error": {"code", "message"}}` | Same format as the others |
+| Empty body on some 400 and 405 | A problem, like the others |
+| A date that cannot be read in a filter: 500 | 400 `INVALID_DATE` |
+
+Bulk responses now have an `errors` array when items are refused.
+
+See [error-handling.md](error-handling.md).
+
+#### 3. Java API
+
+- `OwnershipException`, `BulkLimitExceededException`, `ExportUnavailableException` and `FlashValidationHandler` are gone: catch `FlashApiException` and read its `code()`.
+- The constructors of `BulkHandler`, `FlashExceptionHandler`, `ExportHandler`, `RelationExpander`, `FeatureGuardHandler` and `FlashWebSocketConfig` changed.
+
+---
+
 ## v1.x → v2.0.0
 
 ### Breaking Changes

@@ -72,10 +72,9 @@ Idempotency-Key: abc123
 **Erreur 422 :**
 ```json
 {
-  "error": {
-    "code": "IDEMPOTENCY_CONFLICT",
-    "message": "Idempotency key 'abc123' reused with different request body"
-  }
+  "status": 422,
+  "code": "IDEMPOTENCY_CONFLICT",
+  "detail": "This idempotency key was already used for another request"
 }
 ```
 

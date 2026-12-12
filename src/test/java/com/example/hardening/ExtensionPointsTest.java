@@ -4,6 +4,7 @@ import com.example.hardening.AccessFixtures.Shipment;
 import io.github.hackermanme.flashapi.annotation.FlashService;
 import io.github.hackermanme.flashapi.audit.AuditService;
 import io.github.hackermanme.flashapi.bulk.BulkHandler;
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.exception.FlashExceptionHandler;
 import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
@@ -85,8 +86,8 @@ class ExtensionPointsTest {
         @Bean ScopeResolver myScopes() { return request -> Scopes.all(); }
         @Bean AuditService myAudit(EntityManager em) { return new AuditService(em, false); }
         @Bean SecurityEvaluator mySecurity() { return new SpringSecurityEvaluator(); }
-        @Bean FlashExceptionHandler myErrors() { return new FlashExceptionHandler(); }
-        @Bean BulkHandler myBulk() { return new BulkHandler(2); }
+        @Bean FlashExceptionHandler myErrors(ErrorMessages errors) { return new FlashExceptionHandler(errors); }
+        @Bean BulkHandler myBulk(ErrorMessages errors) { return new BulkHandler(2, errors); }
         @Bean FlashRateLimiter myLimiter() { return new FlashRateLimiter(); }
         @Bean WebhookDispatcher myWebhooks() { return new WebhookDispatcher(List.of(), 0, 1); }
     }

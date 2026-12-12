@@ -59,11 +59,12 @@ When a limit is exceeded, the response is:
 
 ```http
 HTTP/1.1 403 Forbidden
-Content-Type: application/json
+Content-Type: application/problem+json
 
 {
   "status": 403,
-  "error": "Record limit exceeded for Project: max 100 allowed",
+  "code": "RECORD_LIMIT_EXCEEDED",
+  "detail": "Record limit exceeded for Project: max 100 allowed",
   "entity": "Project",
   "limit": 100
 }

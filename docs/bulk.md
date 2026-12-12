@@ -123,6 +123,7 @@ All bulk operations return the same envelope:
 | Field | Description |
 |-------|-------------|
 | `data` | Array of successfully created/updated entities (empty `[]` for delete) |
+| `errors` | Array of the items refused: `index`, `code`, `message`, and `details` when fields are refused. Absent when everything succeeded |
 | `meta.total` | Total items processed (`succeeded + failed`) |
 | `meta.succeeded` | Count of items that succeeded |
 | `meta.failed` | Count of items that failed |
@@ -160,6 +161,11 @@ curl -X POST http://localhost:8080/api/products/bulk \
         {"id": 4, "name": "Valid Product", "price": 29.99, "stock": 10},
         {"id": 5, "name": "Another Valid", "price": 49.99, "stock": 20}
     ],
+    "errors": [
+        {"index": 1, "code": "VALIDATION_FAILED", "message": "Validation failed",
+         "details": [{"field": "name", "message": "must not be blank"}]},
+        {"index": 3, "code": "VALUE_REQUIRED", "message": "Required field cannot be null"}
+    ],
     "meta": {
         "total": 4,
         "succeeded": 2,
@@ -168,7 +174,7 @@ curl -X POST http://localhost:8080/api/products/bulk \
 }
 ```
 
-Items that succeeded are in `data`. Failed items are not included in `data` but counted in `meta.failed`. There is no rollback of successful items when others fail.
+Items that succeeded are in `data`, the others in `errors` with their position in your array (the first is 0) and the reason (see [error-handling.md](error-handling.md)). There is no rollback of successful items when others fail.
 
 ---
 
@@ -307,8 +313,8 @@ curl -X POST http://localhost:8080/api/products/bulk \
 ```json
 {
     "status": 413,
-    "error": "Payload Too Large",
-    "message": "Bulk operation limited to 100 items, got 150"
+    "code": "TOO_MANY_ITEMS",
+    "detail": "Bulk operation limited to 100 items, got 150"
 }
 ```
 
@@ -360,7 +366,7 @@ No. Each item is independent. See "Using with Transactions" above for details on
 Per request. You can send multiple bulk requests concurrently, each up to the limit.
 
 **Q: How do I know which input item caused an error?**  
-The `meta.failed` count tells you how many items failed. Successfully processed items appear in `data`. To identify specific failures, compare the returned `data` array with your input.
+Read `errors`: each entry gives the `index` of the item in your array, a stable `code` and a message.
 
 **Q: Does bulk delete support soft delete?**  
 Yes. If the entity has `softDelete = true` in its `@FlashEntity` annotation, bulk delete marks items as deleted rather than removing them from the database. Each soft-deleted item can be restored individually via `POST /api/{entity}/{id}/restore`.

@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.idempotency;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
+import io.github.hackermanme.flashapi.exception.ProblemWriter;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
@@ -32,13 +35,15 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
     private final IdempotencyService idempotencyService;
     private final ObjectProvider<TenantResolver> tenantResolver;
     private final EntityManager entityManager;
+    private final ProblemWriter problems;
 
     public IdempotencyInterceptor(IdempotencyService idempotencyService,
                                   ObjectProvider<TenantResolver> tenantResolver,
-                                  EntityManager entityManager) {
+                                  EntityManager entityManager, ProblemWriter problems) {
         this.idempotencyService = idempotencyService;
         this.tenantResolver = tenantResolver;
         this.entityManager = entityManager;
+        this.problems = problems;
     }
 
     @Override
@@ -60,7 +65,7 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         try {
             existing = idempotencyService.reserve(key, path, request.getMethod(), body);
         } catch (IdempotencyConflictException e) {
-            writeError(response, 422, "IDEMPOTENCY_CONFLICT", e.getMessage().replace(key, rawKey));
+            problems.write(response, new FlashApiException(ErrorCode.IDEMPOTENCY_CONFLICT));
             return false;
         } catch (PersistenceException | DataAccessException e) {
             // another request reserved the same key between the lookup and the insert
@@ -124,13 +129,7 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
     }
 
     private void writeInProgress(HttpServletResponse response) throws IOException {
-        writeError(response, 409, "IDEMPOTENCY_IN_PROGRESS", "A request with this idempotency key is still running");
-    }
-
-    private void writeError(HttpServletResponse response, int status, String code, String message) throws IOException {
-        response.setStatus(status);
-        response.setContentType("application/json");
-        response.getOutputStream().write(idempotencyService.errorBody(code, message));
+        problems.write(response, new FlashApiException(ErrorCode.IDEMPOTENCY_IN_PROGRESS));
     }
 
     // shortcut: responses are stored as UTF-8 text, binary responses would need a byte column

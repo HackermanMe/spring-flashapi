@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.service;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.audit.AuditService;
 import io.github.hackermanme.flashapi.counter.CounterRegistry;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
@@ -466,7 +468,7 @@ public class GenericCrudService {
 
                     // Reject deep nesting (max 1 level)
                     if (targetField.contains(".")) {
-                        throw new IllegalArgumentException("Nested relation filters not supported: " + parsed.fieldName);
+                        throw new FlashApiException(ErrorCode.UNSUPPORTED_FILTER, parsed.fieldName);
                     }
 
                     // Validate relation exists
@@ -477,7 +479,7 @@ public class GenericCrudService {
                     // Only allow @ManyToOne and @OneToOne
                     if (relation.type() == io.github.hackermanme.flashapi.registry.RelationMetadata.RelationType.ONE_TO_MANY ||
                         relation.type() == io.github.hackermanme.flashapi.registry.RelationMetadata.RelationType.MANY_TO_MANY) {
-                        throw new IllegalArgumentException("Cannot filter by collection relation: " + relationName);
+                        throw new FlashApiException(ErrorCode.UNSUPPORTED_FILTER, relationName);
                     }
 
                     // Reuse or create join
@@ -497,7 +499,7 @@ public class GenericCrudService {
                     // Build predicate on joined entity
                     Class<?> targetType = inferFieldType(relation.targetEntity(), targetField);
                     if (targetType != null) {
-                        Predicate p = buildPredicate(cb, join.get(targetField), parsed.operator, value, targetType);
+                        Predicate p = buildPredicate(cb, join.get(targetField), parsed, value, targetType);
                         if (p != null) predicates.add(p);
                     }
                     continue;
@@ -508,11 +510,20 @@ public class GenericCrudService {
             FieldMetadata field = fieldMap.get(parsed.fieldName);
             if (field == null || !field.isVisibleInResponse()) continue;
 
-            Predicate p = buildPredicate(cb, root.get(parsed.fieldName), parsed.operator, value, field.type());
+            Predicate p = buildPredicate(cb, root.get(parsed.fieldName), parsed, value, field.type());
             if (p != null) predicates.add(p);
         }
 
         return predicates;
+    }
+
+    private Predicate buildPredicate(CriteriaBuilder cb, Path<?> path,
+                                     ParsedFilter filter, String value, Class<?> type) {
+        try {
+            return buildPredicate(cb, path, filter.operator, value, type);
+        } catch (FlashApiException e) {
+            throw e.on(filter.fieldName);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -567,7 +578,7 @@ public class GenericCrudService {
             if (!data.containsKey(field.name())) continue;
             Object value = data.get(field.name());
             try {
-                Object finalValue = coerce(value, field.type());
+                Object finalValue = coerce(value, field.type(), field.name());
                 if (field.password() && finalValue instanceof String raw) {
                     finalValue = hashPassword(raw);
                 }
@@ -591,7 +602,7 @@ public class GenericCrudService {
                 }
             } else {
                 // Resolve FK ID to managed entity reference
-                Object convertedId = coerce(idValue, descriptor.targetIdType());
+                Object convertedId = coerce(idValue, descriptor.targetIdType(), fkFieldName);
                 requireSameTenant(descriptor.targetEntity(), convertedId);
                 Object reference = entityManager.getReference(EntityMetadata.resolveClass(descriptor.targetEntity()), convertedId);
                 try {
@@ -622,7 +633,7 @@ public class GenericCrudService {
         Object entity = entityManager.find(target.resolvedEntityClass(), id);
         if (target.isMultiTenant() && TenantContext.get() == null || entity == null
                 || !tenantHandler.belongsToCurrentTenant(target, entity)) {
-            throw new IllegalArgumentException(target.entityName() + " not found: " + id);
+            throw new FlashApiException(ErrorCode.UNKNOWN_REFERENCE, target.entityName(), id);
         }
     }
 
@@ -630,15 +641,18 @@ public class GenericCrudService {
         boolean visible = meta.visibleFields().stream().anyMatch(f -> f.name().equals(property))
                 || meta.relationsByName().containsKey(property);
         if (!visible) {
-            throw new IllegalArgumentException("Cannot sort by: " + property);
+            throw new FlashApiException(ErrorCode.UNSUPPORTED_SORT, property);
         }
     }
 
-    private Object coerce(Object value, Class<?> target) {
+    private Object coerce(Object value, Class<?> target, String field) {
         if (value == null) return null;
         if (target.isInstance(value)) return value;
-        String str = value.toString();
-        return ValueConverter.convert(str, target);
+        try {
+            return ValueConverter.convert(value.toString(), target);
+        } catch (FlashApiException e) {
+            throw e.on(field);
+        }
     }
 
     private Map<String, Object> snapshot(EntityMetadata meta, Object entity) {

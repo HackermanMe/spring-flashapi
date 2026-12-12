@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.export;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,7 +59,7 @@ class ExportJobsTest {
 
             ExportJob failed = next.find(job.id(), "alice", null).orElseThrow();
             assertThat(failed.status()).isEqualTo(ExportJob.Status.FAILED);
-            assertThat(failed.error()).contains("interrupted");
+            assertThat(failed.error()).isEqualTo(ErrorCode.EXPORT_INTERRUPTED);
             assertThat(events).hasSize(1);
             assertThat(directory.resolve(job.id() + ".part")).doesNotExist();
         }

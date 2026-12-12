@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.export;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.tenant.ScopeContext;
 import io.github.hackermanme.flashapi.tenant.Scopes;
@@ -130,7 +131,7 @@ public final class ExportJobs implements AutoCloseable {
         } catch (Throwable e) {
             log.error("FlashAPI: background export {} of {} failed", job.id(), job.name(), e);
             delete(part);
-            result = job.failed("The export failed");
+            result = job.failed(ErrorCode.EXPORT_FAILED);
         }
         finish(result);
     }
@@ -203,7 +204,7 @@ public final class ExportJobs implements AutoCloseable {
                 delete(directory.resolve(job.id() + ".part"));
                 TenantContext.set(job.tenantId());
                 try {
-                    finish(job.failed("The export was interrupted, start it again"));
+                    finish(job.failed(ErrorCode.EXPORT_INTERRUPTED));
                 } finally {
                     TenantContext.clear();
                 }
@@ -243,10 +244,11 @@ public final class ExportJobs implements AutoCloseable {
             throw new UncheckedIOException(e);
         }
         String finishedAt = state.getProperty("finishedAt");
+        String error = state.getProperty("error");
         return Optional.of(new ExportJob(id, state.getProperty("owner"), state.getProperty("tenant"),
                 state.getProperty("name"), ExportFormat.valueOf(state.getProperty("format")),
                 state.getProperty("filename"), ExportJob.Status.valueOf(state.getProperty("status")),
-                Integer.parseInt(state.getProperty("rows")), state.getProperty("error"),
+                Integer.parseInt(state.getProperty("rows")), error == null ? null : ErrorCode.valueOf(error),
                 Instant.parse(state.getProperty("createdAt")),
                 finishedAt == null ? null : Instant.parse(finishedAt)));
     }
@@ -260,7 +262,7 @@ public final class ExportJobs implements AutoCloseable {
         state.setProperty("filename", job.filename());
         state.setProperty("status", job.status().name());
         state.setProperty("rows", String.valueOf(job.rows()));
-        if (job.error() != null) state.setProperty("error", job.error());
+        if (job.error() != null) state.setProperty("error", job.error().name());
         state.setProperty("createdAt", job.createdAt().toString());
         if (job.finishedAt() != null) state.setProperty("finishedAt", job.finishedAt().toString());
 

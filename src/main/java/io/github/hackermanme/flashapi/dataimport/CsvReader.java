@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.dataimport;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,7 +27,7 @@ final class CsvReader {
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)))) {
             parse(reader, rows);
         } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException("The file is not encoded in UTF-8. In Excel, save it as \"CSV UTF-8\"");
+            throw new FlashApiException(ErrorCode.FILE_NOT_UTF8);
         }
     }
 
@@ -57,7 +59,7 @@ final class CsvReader {
                 cell.append((char) c);
             }
         }
-        if (quoted) throw new IllegalArgumentException("A quote is never closed");
+        if (quoted) throw new FlashApiException(ErrorCode.FILE_UNREADABLE);
         if (!cell.isEmpty() || !cells.isEmpty()) {
             cells.add(text(cell));
             rows.accept(cells);

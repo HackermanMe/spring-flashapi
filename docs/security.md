@@ -216,7 +216,8 @@ Only `ownerAdminRoles` may set the owner field to someone else, on create or upd
 
 ```json
 {
-  "error": "You can only modify your own resources",
+  "code": "NOT_OWNER",
+  "detail": "You can only modify your own resources",
   "status": 403
 }
 ```
@@ -336,10 +337,10 @@ public class Category { ... }
 
 ```json
 // 401
-{"error": "Authentication required"}
+{"status": 401, "code": "AUTHENTICATION_REQUIRED", "detail": "Authentication required"}
 
 // 403
-{"error": "Access denied"}
+{"status": 403, "code": "ACCESS_DENIED", "detail": "Access denied"}
 ```
 
 ---

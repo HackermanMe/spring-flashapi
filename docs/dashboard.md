@@ -71,7 +71,7 @@ The check looks for either `ROLE_ADMIN` or `ADMIN` in the user's authorities —
 
 If a non-authorized user tries to access the dashboard:
 - HTML page → `403 Access Denied`
-- JSON endpoint → `{"error": "Access denied. Required role: ADMIN"}`
+- JSON endpoint → 403 `ACCESS_DENIED` (see [error-handling.md](error-handling.md))
 
 ---
 
