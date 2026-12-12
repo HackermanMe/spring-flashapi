@@ -150,7 +150,8 @@ public final class FlashEndpointHandler {
 
     private CrudOperation toCrudOperation(String op) {
         return switch (op) {
-            case "list", "export" -> CrudOperation.LIST;
+            case "list" -> CrudOperation.LIST;
+            case "export" -> CrudOperation.EXPORT;
             case "getById", "history" -> CrudOperation.READ;
             case "create" -> CrudOperation.CREATE;
             case "update", "restore" -> CrudOperation.UPDATE;

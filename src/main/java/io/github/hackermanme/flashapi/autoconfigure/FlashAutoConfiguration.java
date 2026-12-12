@@ -138,10 +138,11 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public ExportHandler flashExportHandler() {
+    public ExportHandler flashExportHandler(org.springframework.context.ApplicationEventPublisher events) {
         return new ExportHandler(
                 properties.getExport().getMaxRows(),
-                properties.getExport().getReportsPath());
+                properties.getExport().getReportsPath(),
+                events);
     }
 
     @Bean

@@ -5,5 +5,6 @@ public enum CrudOperation {
     READ,
     CREATE,
     UPDATE,
-    DELETE
+    DELETE,
+    EXPORT
 }

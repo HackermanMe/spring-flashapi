@@ -27,6 +27,14 @@ public class SecurityEvaluator {
             return SecurityResult.ALLOWED;
         }
 
+        // exporting needs read access first, then the export roles when declared
+        if (operation == CrudOperation.EXPORT) {
+            SecurityResult read = evaluate(metadata, CrudOperation.LIST);
+            if (read != SecurityResult.ALLOWED || secured.export().length == 0) {
+                return read;
+            }
+        }
+
         String[] requiredRoles = resolveRoles(secured, operation);
 
         if (requiredRoles.length == 1 && PERMIT_ALL.equals(requiredRoles[0])) {
@@ -73,6 +81,7 @@ public class SecurityEvaluator {
             case UPDATE -> secured.update();
             case DELETE -> secured.delete();
             case READ -> secured.read();
+            case EXPORT -> secured.export();
             case LIST -> secured.list();
         };
 
@@ -82,7 +91,7 @@ public class SecurityEvaluator {
 
         String[] group = switch (operation) {
             case CREATE, UPDATE, DELETE -> secured.write();
-            case READ, LIST -> secured.read();
+            case READ, LIST, EXPORT -> secured.read();
         };
 
         if (group.length > 0) {
@@ -136,6 +145,11 @@ public class SecurityEvaluator {
         }
 
         return SecurityResult.FORBIDDEN;
+    }
+
+    /** Name of the authenticated user, null when there is none. */
+    public String currentActor() {
+        return getCurrentPrincipalName();
     }
 
     /** Whether the current user may put this value in the owner field of a record. */

@@ -420,7 +420,8 @@ public final class FlashController {
         RESERVED_PARAMS.forEach(mutable::remove);
 
         mutable.keySet().removeIf(key -> !relationExpander.canFilter(metadata, key));
-        exportHandler.export(metadata, format, mutable, sortParam, response,
+        String actor = securityEvaluator != null ? securityEvaluator.currentActor() : null;
+        exportHandler.export(metadata, format, mutable, sortParam, response, actor,
                 (pageable, filters) -> customService != null
                         ? customService.list(pageable, filters).map(e -> (Object) e)
                         : crudService.list(metadata, pageable, filters));
