@@ -86,6 +86,30 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.scope.claim` | String | `data_scopes` | Token claim listing the allowed `scopeField` values |
 | `flashapi.permissions.cache-seconds` | int | `30` | How long a `PermissionResolver` answer is reused (see security.md) |
 
+### Feature switches
+
+Everything below is on unless stated otherwise. Switching a feature off removes its endpoints, for every entity, from the API and the OpenAPI document.
+
+| Property | Default | Per entity, on `@FlashEntity` |
+|----------|---------|-------------------------------|
+| `flashapi.crud.enabled` | `true` | `only`, `exclude`, `readonly` |
+| `flashapi.export.enabled` | `true` | `export = false` |
+| `flashapi.bulk.enabled` | `true` | `bulk = false` |
+| `flashapi.audit.enabled` | `true` | `audit = false` |
+| `flashapi.webhook.enabled` | `true` | `webhook` (off by default) |
+| `flashapi.cache.enabled` | `true` | `cache` (off by default) |
+| `flashapi.rate-limit.enabled` | `true` | `rateLimit` (off by default) |
+| `flashapi.websocket.enabled` | `true` | `websocket = false` |
+| `flashapi.openapi.enabled` | `true` | |
+| `flashapi.dashboard.enabled` | `false` | |
+| `flashapi.idempotency.enabled` | `false` | |
+| `flashapi.health.enabled` | `false` | |
+| `flashapi.endpoints-only` | `false` | Generate write endpoints only for entities with a `@FlashService` (see custom-service.md) |
+
+`flashapi.crud.enabled=false` exposes no entity at all: OpenAPI, dashboard and entity events go with it.
+
+Soft delete has no global switch on purpose: turning it off would bring deleted records back and make every later deletion final. Set it per entity with `softDelete`.
+
 ### Audit
 
 | Property | Type | Default | Description |

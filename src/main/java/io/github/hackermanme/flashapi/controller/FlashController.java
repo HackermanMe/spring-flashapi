@@ -16,6 +16,7 @@ import io.github.hackermanme.flashapi.tenant.ScopeContext;
 import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.service.FlashCrudOperations;
+import io.github.hackermanme.flashapi.service.FlashWriteOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.data.domain.Page;
@@ -41,6 +42,9 @@ public final class FlashController {
 
     private final EntityMetadata metadata;
     private final GenericCrudService crudService;
+    /** The application's service when it handles the writes, else null. */
+    private final FlashWriteOperations<Object, Object> writeService;
+    /** The same service when it handles the reads as well, else null. */
     private final FlashCrudOperations<Object, Object> customService;
     private final ExportHandler exportHandler;
     private final BulkHandler bulkHandler;
@@ -51,13 +55,14 @@ public final class FlashController {
     private final int maxPageSize;
 
     public FlashController(EntityMetadata metadata, GenericCrudService crudService,
-                           FlashCrudOperations<Object, Object> customService,
+                           FlashWriteOperations<Object, Object> writeService,
                            ExportHandler exportHandler, BulkHandler bulkHandler,
                            RelationExpander relationExpander, FlashCacheManager cacheManager,
                            SecurityEvaluator securityEvaluator, int defaultPageSize, int maxPageSize) {
         this.metadata = metadata;
         this.crudService = crudService;
-        this.customService = customService;
+        this.writeService = writeService;
+        this.customService = writeService instanceof FlashCrudOperations<Object, Object> full ? full : null;
         this.exportHandler = exportHandler;
         this.bulkHandler = bulkHandler;
         this.relationExpander = relationExpander;
@@ -100,7 +105,7 @@ public final class FlashController {
         if (!metadata.hasOwnerField() || securityEvaluator == null) return;
         String owner = metadata.ownerFieldName();
         // the built-in service overwrites the current-user field itself
-        if (customService == null && owner.equals(metadata.currentUserFieldName())) return;
+        if (writeService == null && owner.equals(metadata.currentUserFieldName())) return;
         for (String key : List.of(owner, owner + "Id")) {
             if (body.containsKey(key) && !securityEvaluator.mayAssignOwner(metadata, body.get(key))) {
                 throw new OwnershipException("You cannot assign a resource to another user");
@@ -110,18 +115,29 @@ public final class FlashController {
 
     private Object createOne(Map<String, Object> body) {
         requireOwnAssignment(body);
-        return customService != null ? customService.create(body) : crudService.create(metadata, body);
+        if (writeService == null) return crudService.create(metadata, body);
+        return writeService.create(writesOnly() ? crudService.confineCreate(metadata, body) : body);
     }
 
     private Optional<Object> updateOne(Object id, Map<String, Object> body) {
         requireOwnAssignment(body);
-        return customService != null
-                ? customService.update(id, body).map(e -> (Object) e)
-                : crudService.update(metadata, id, body);
+        if (writeService == null) return crudService.update(metadata, id, body);
+        if (!writesOnly()) return writeService.update(id, body);
+        return isVisible(id) ? writeService.update(id, crudService.confineUpdate(metadata, body)) : Optional.empty();
     }
 
     private boolean deleteOne(Object id) {
-        return customService != null ? customService.delete(id) : crudService.delete(metadata, id);
+        if (writeService == null) return crudService.delete(metadata, id);
+        return (!writesOnly() || isVisible(id)) && writeService.delete(id);
+    }
+
+    /** Reads are generated: the generated query knows which records the caller may touch. */
+    private boolean writesOnly() {
+        return writeService != null && customService == null;
+    }
+
+    private boolean isVisible(Object id) {
+        return crudService.findById(metadata, id).isPresent();
     }
 
     /** False when the record does not exist; throws when it belongs to someone else. */
@@ -263,8 +279,8 @@ public final class FlashController {
         ResponseEntity<Map<String, Object>> denied =
                 denyUnlessOwner(() -> crudService.findIncludingDeleted(metadata, id));
         if (denied != null) return denied;
-        boolean restored = customService != null
-                ? customService.restore(id)
+        boolean restored = writeService != null
+                ? writeService.restore(id)
                 : crudService.restore(metadata, id);
         cacheManager.evict(metadata);
         return restored

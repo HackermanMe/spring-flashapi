@@ -88,7 +88,7 @@ public class GenericCrudService {
 
     private void broadcastEvent(EntityMetadata meta, String action, Object entity) {
         var broadcaster = this.eventBroadcaster;
-        if (broadcaster == null) return;
+        if (broadcaster == null || !meta.websocketEnabled()) return;
         String eventType = switch (action) {
             case "CREATE" -> "ENTITY_CREATED";
             case "UPDATE" -> "ENTITY_UPDATED";
@@ -228,8 +228,7 @@ public class GenericCrudService {
 
     @Transactional
     public Object create(EntityMetadata meta, Map<String, Object> data) {
-        Map<String, Object> mutableData = new HashMap<>(data);
-        tenantHandler.injectTenant(meta, mutableData);
+        Map<String, Object> mutableData = confineCreate(meta, data);
         stripCurrentUserField(meta, mutableData);
         Object instance = instantiate(meta);
         applyFields(instance, meta.creatableFields(), mutableData, meta);
@@ -251,6 +250,21 @@ public class GenericCrudService {
         return instance;
     }
 
+    /** The data of a new record, placed in the caller's tenant and data scope. */
+    public Map<String, Object> confineCreate(EntityMetadata meta, Map<String, Object> data) {
+        Map<String, Object> confined = new HashMap<>(data);
+        tenantHandler.injectTenant(meta, confined);
+        return confined;
+    }
+
+    /** The changes to a record, without any move to another tenant or data scope. */
+    public Map<String, Object> confineUpdate(EntityMetadata meta, Map<String, Object> data) {
+        Map<String, Object> confined = new HashMap<>(data);
+        if (meta.isMultiTenant()) confined.remove(meta.tenantField());
+        tenantHandler.checkScopeChange(meta, confined);
+        return confined;
+    }
+
     @Transactional
     public Optional<Object> update(EntityMetadata meta, Object id, Map<String, Object> data) {
         Object instance = meta.hasCustomLookupField()
@@ -263,10 +277,8 @@ public class GenericCrudService {
         // Snapshot before for audit diff
         Map<String, Object> beforeSnapshot = meta.auditTrackFields() ? snapshot(meta, instance) : null;
 
-        Map<String, Object> mutableUpdateData = new HashMap<>(data);
+        Map<String, Object> mutableUpdateData = confineUpdate(meta, data);
         stripCurrentUserField(meta, mutableUpdateData);
-        if (meta.isMultiTenant()) mutableUpdateData.remove(meta.tenantField());
-        tenantHandler.checkScopeChange(meta, mutableUpdateData);
         boolean counted = counterRegistry != null && counterRegistry.hasCountersFor(meta.entityClass());
         var countedTargets = counted ? counterRegistry.targetsOf(meta.entityClass(), instance) : null;
         applyFields(instance, meta.updatableFields(), mutableUpdateData, meta);

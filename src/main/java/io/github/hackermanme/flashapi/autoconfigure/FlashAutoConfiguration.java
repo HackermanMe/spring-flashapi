@@ -189,11 +189,7 @@ public class FlashAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public FeatureGuardHandler flashFeatureGuardHandler(SoftDeleteHandler softDeleteHandler) {
-        PlanLimitResolver resolver = null;
-        try {
-            resolver = context.getBean(PlanLimitResolver.class);
-        } catch (Exception ignored) {
-        }
+        PlanLimitResolver resolver = context.getBeanProvider(PlanLimitResolver.class).getIfAvailable();
         return new FeatureGuardHandler(entityManager, resolver, softDeleteHandler);
     }
 
@@ -243,7 +239,14 @@ public class FlashAutoConfiguration {
             return;
         }
 
-        List<EntityMetadata> entities = EntityScanner.scan(basePackages);
+        if (!properties.getCrud().isEnabled()) {
+            log.info("FlashAPI: flashapi.crud.enabled=false, no entity is exposed");
+            return;
+        }
+
+        ServiceResolver serviceResolver = context.getBean(ServiceResolver.class);
+        List<EntityMetadata> entities = EntityScanner.scan(basePackages, properties,
+                entity -> serviceResolver.resolve(entity) != null);
         if (entities.isEmpty()) {
             log.info("FlashAPI: no @FlashEntity classes found in packages: {}", (Object) basePackages);
             return;
@@ -266,7 +269,6 @@ public class FlashAutoConfiguration {
             crudService.setPrincipalResolver(resolver);
         } catch (Exception ignored) {
         }
-        ServiceResolver serviceResolver = context.getBean(ServiceResolver.class);
         ExportHandler exportHandler = context.getBean(ExportHandler.class);
         BulkHandler bulkHandler = context.getBean(BulkHandler.class);
         RelationExpander relationExpander = context.getBean(RelationExpander.class);
@@ -353,18 +355,14 @@ public class FlashAutoConfiguration {
     private void wirePrincipalResolver(List<EntityMetadata> entities) {
         SecurityEvaluator securityEvaluator = context.getBean(SecurityEvaluator.class);
 
-        // getIfAvailable fails on two candidates: falling back to token roles would grant too much
+        // getIfAvailable fails on two candidates: silently ignoring them would grant too much
         PermissionResolver permissions = context.getBeanProvider(PermissionResolver.class).getIfAvailable();
         if (permissions != null) {
             securityEvaluator.setPermissionResolver(permissions, properties.getPermissions().getCacheSeconds());
             log.info("FlashAPI: custom PermissionResolver detected — role checks will use it");
         }
 
-        FlashPrincipalResolver resolver = null;
-        try {
-            resolver = context.getBean(FlashPrincipalResolver.class);
-        } catch (Exception ignored) {
-        }
+        FlashPrincipalResolver resolver = context.getBeanProvider(FlashPrincipalResolver.class).getIfAvailable();
 
         if (resolver != null) {
             securityEvaluator.setPrincipalResolver(resolver);

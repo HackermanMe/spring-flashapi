@@ -19,6 +19,10 @@ public class FlashProperties {
     private SoftDeleteProperties softDelete = new SoftDeleteProperties();
     private ExportProperties export = new ExportProperties();
     private BulkProperties bulk = new BulkProperties();
+    private Toggle crud = new Toggle();
+    private Toggle cache = new Toggle();
+    private Toggle rateLimit = new Toggle();
+    private boolean endpointsOnly = false;
     private PermissionProperties permissions = new PermissionProperties();
     private ScopeProperties scope = new ScopeProperties();
     private RelationProperties relations = new RelationProperties();
@@ -50,6 +54,16 @@ public class FlashProperties {
     public void setScope(ScopeProperties scope) { this.scope = scope; }
     public PermissionProperties getPermissions() { return permissions; }
     public void setPermissions(PermissionProperties permissions) { this.permissions = permissions; }
+    public Toggle getCrud() { return crud; }
+    public void setCrud(Toggle crud) { this.crud = crud; }
+    public Toggle getCache() { return cache; }
+    public void setCache(Toggle cache) { this.cache = cache; }
+    public Toggle getRateLimit() { return rateLimit; }
+    public void setRateLimit(Toggle rateLimit) { this.rateLimit = rateLimit; }
+
+    /** Only generate write endpoints backed by a {@code @FlashService} of the application. */
+    public boolean isEndpointsOnly() { return endpointsOnly; }
+    public void setEndpointsOnly(boolean endpointsOnly) { this.endpointsOnly = endpointsOnly; }
     public BulkProperties getBulk() { return bulk; }
     public void setBulk(BulkProperties bulk) { this.bulk = bulk; }
 
@@ -85,8 +99,20 @@ public class FlashProperties {
         public void setCacheSeconds(int cacheSeconds) { this.cacheSeconds = cacheSeconds; }
     }
 
+    /** A feature with nothing to configure but whether it is on. */
+    public static class Toggle {
+        private boolean enabled = true;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
     public static class BulkProperties {
+        private boolean enabled = true;
         private int maxItems = 100;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
 
         public int getMaxItems() { return maxItems; }
         public void setMaxItems(int maxItems) { this.maxItems = maxItems; }
@@ -102,6 +128,10 @@ public class FlashProperties {
     public static class ExportProperties {
         private int maxRows = 0;
         private String reportsPath = "flashapi/reports";
+        private boolean enabled = true;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
 
         public int getMaxRows() { return maxRows; }
         public void setMaxRows(int maxRows) { this.maxRows = maxRows; }
@@ -156,9 +186,13 @@ public class FlashProperties {
     }
 
     public static class WebhookProperties {
+        private boolean enabled = true;
         private List<String> urls = new ArrayList<>();
         private int maxRetries = 3;
         private int timeoutSeconds = 10;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
 
         public List<String> getUrls() { return urls; }
         public void setUrls(List<String> urls) { this.urls = urls; }

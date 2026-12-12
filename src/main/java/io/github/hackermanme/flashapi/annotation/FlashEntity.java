@@ -101,6 +101,15 @@ public @interface FlashEntity {
     /** Webhook events to fire. Only used if webhook=true. */
     String[] webhookEvents() default {"CREATE", "UPDATE", "DELETE"};
 
+    /** Generate the export endpoint. */
+    boolean export() default true;
+
+    /** Generate the bulk endpoints. */
+    boolean bulk() default true;
+
+    /** Send WebSocket events when records change. */
+    boolean websocket() default true;
+
     /** Maximum records allowed (0 = unlimited). Replaces @FeatureGuard(max). */
     long maxRecords() default 0;
 }

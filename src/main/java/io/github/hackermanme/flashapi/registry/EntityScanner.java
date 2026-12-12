@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.registry;
 
+import io.github.hackermanme.flashapi.autoconfigure.FlashProperties;
 import io.github.hackermanme.flashapi.annotation.FlashAudit;
 import io.github.hackermanme.flashapi.annotation.FlashCounter;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
@@ -23,6 +24,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -35,7 +37,12 @@ public final class EntityScanner {
 
     private EntityScanner() {}
 
-    public static List<EntityMetadata> scan(String[] basePackages) {
+    /**
+     * @param features   global switches, applied on top of each entity's own
+     * @param hasService whether the application handles the writes of this entity itself
+     */
+    public static List<EntityMetadata> scan(String[] basePackages, FlashProperties features,
+                                            Predicate<Class<?>> hasService) {
         var scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(FlashEntity.class));
 
@@ -47,7 +54,7 @@ public final class EntityScanner {
                 try {
                     Class<?> clazz = Class.forName(bd.getBeanClassName(), true,
                             Thread.currentThread().getContextClassLoader());
-                    results.add(buildMetadata(clazz));
+                    results.add(buildMetadata(clazz, features, hasService));
                     log.info("FlashAPI: registered {} → /{}", clazz.getSimpleName(),
                             clazz.getAnnotation(FlashEntity.class).path().isEmpty()
                                     ? pluralize(clazz.getSimpleName())
@@ -61,7 +68,7 @@ public final class EntityScanner {
         return Collections.unmodifiableList(results);
     }
 
-    private static EntityMetadata buildMetadata(Class<?> clazz) {
+    private static EntityMetadata buildMetadata(Class<?> clazz, FlashProperties features, Predicate<Class<?>> hasService) {
         FlashEntity annotation = clazz.getAnnotation(FlashEntity.class);
         FlashAudit auditAnnotation = clazz.getAnnotation(FlashAudit.class);
         FlashMultiTenant multiTenantAnnotation = clazz.getAnnotation(FlashMultiTenant.class);
@@ -72,10 +79,14 @@ public final class EntityScanner {
 
         String path = annotation.path().isEmpty() ? pluralize(clazz.getSimpleName()) : annotation.path();
         Set<CrudOperation> ops = resolveOperations(annotation);
+        if (features.isEndpointsOnly() && !hasService.test(clazz)) {
+            ops = ops.stream().filter(op -> op == CrudOperation.LIST || op == CrudOperation.READ)
+                    .collect(Collectors.toUnmodifiableSet());
+        }
 
-        // Audit: @FlashEntity(audit) takes precedence, fallback to @FlashAudit
-        boolean auditEnabled = annotation.audit()
-                || (auditAnnotation != null && auditAnnotation.enabled());
+        // @FlashAudit wins: @FlashEntity(audit) is true by default and would hide enabled = false
+        boolean auditEnabled = features.getAudit().isEnabled()
+                && (auditAnnotation != null ? auditAnnotation.enabled() : annotation.audit());
         boolean auditTrackFields = annotation.trackFields()
                 || (auditAnnotation != null && auditAnnotation.trackFields());
 
@@ -84,7 +95,8 @@ public final class EntityScanner {
                 : (multiTenantAnnotation != null ? multiTenantAnnotation.field() : null);
 
         // Webhook: @FlashEntity(webhook) takes precedence, fallback to @FlashWebhook
-        boolean webhookEnabled = annotation.webhook() || webhookAnnotation != null;
+        boolean webhookEnabled = features.getWebhook().isEnabled()
+                && (annotation.webhook() || webhookAnnotation != null);
         String[] webhookEvents = annotation.webhook() ? annotation.webhookEvents()
                 : (webhookAnnotation != null ? webhookAnnotation.events()
                 : new String[]{"CREATE", "UPDATE", "DELETE"});
@@ -235,8 +247,8 @@ public final class EntityScanner {
                 clazz, clazz.getSimpleName(), path,
                 pkField.name(), pkField.type(),
                 annotation.softDelete(), auditEnabled, auditTrackFields,
-                annotation.cache(), annotation.cacheTtl(),
-                annotation.rateLimit(), annotation.rateLimitRequests(), annotation.rateLimitWindow(),
+                features.getCache().isEnabled() && annotation.cache(), annotation.cacheTtl(),
+                features.getRateLimit().isEnabled() && annotation.rateLimit(), annotation.rateLimitRequests(), annotation.rateLimitWindow(),
                 tenantField, scopeField, lookupFieldName, lookupFieldType,
                 ops, immutableFields, fieldsByName,
                 creatableFields, updatableFields, visibleFields, exportableFields, pkField,
@@ -245,7 +257,10 @@ public final class EntityScanner {
                 ownerFieldName, ownerJavaField, ownerFieldIsRelation, ownerAdminRoles,
                 currentUserFieldName, currentUserJavaField, currentUserFieldIsRelation,
                 currentUserTargetEntity, currentUserTargetIdType,
-                webhookEnabled, webhookEvents, maxRecords
+                webhookEnabled, webhookEvents, maxRecords,
+                features.getExport().isEnabled() && annotation.export(),
+                features.getBulk().isEnabled() && annotation.bulk(),
+                annotation.websocket()
         );
     }
 

@@ -11,7 +11,7 @@ import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.tenant.ScopeResolver;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
-import io.github.hackermanme.flashapi.service.FlashCrudOperations;
+import io.github.hackermanme.flashapi.service.FlashWriteOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.service.ServiceResolver;
 import org.slf4j.Logger;
@@ -87,7 +87,7 @@ public final class FlashRouteRegistrar {
 
     public void registerAll(List<EntityMetadata> entities) {
         for (EntityMetadata meta : entities) {
-            FlashCrudOperations<Object, Object> custom = serviceResolver.resolve(meta);
+            FlashWriteOperations<Object, Object> custom = serviceResolver.resolve(meta);
             FlashController controller = new FlashController(
                     meta, crudService, custom, exportHandler, bulkHandler, relationExpander, cacheManager,
                     securityEvaluator, defaultPageSize, maxPageSize);
@@ -115,22 +115,22 @@ public final class FlashRouteRegistrar {
             if (meta.isOperationAllowed(CrudOperation.DELETE)) {
                 register(itemPath, RequestMethod.DELETE, controller, "delete");
             }
-            if (meta.softDelete()) {
+            if (meta.isRestorable()) {
                 register(itemPath + "/restore", RequestMethod.POST, controller, "restore");
             }
             if (meta.auditEnabled()) {
                 register(itemPath + "/history", RequestMethod.GET, controller, "history");
             }
-            if (meta.isOperationAllowed(CrudOperation.LIST)) {
+            if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST)) {
                 register(collectionPath + "/export", RequestMethod.GET, controller, "export");
             }
-            if (meta.isOperationAllowed(CrudOperation.CREATE)) {
+            if (meta.bulkEnabled() && meta.isOperationAllowed(CrudOperation.CREATE)) {
                 registerBulk(collectionPath + "/bulk", RequestMethod.POST, controller, "bulkCreate");
             }
-            if (meta.isOperationAllowed(CrudOperation.UPDATE)) {
+            if (meta.bulkEnabled() && meta.isOperationAllowed(CrudOperation.UPDATE)) {
                 registerBulk(collectionPath + "/bulk", RequestMethod.PUT, controller, "bulkUpdate");
             }
-            if (meta.isOperationAllowed(CrudOperation.DELETE)) {
+            if (meta.bulkEnabled() && meta.isOperationAllowed(CrudOperation.DELETE)) {
                 registerBulk(collectionPath + "/bulk", RequestMethod.DELETE, controller, "bulkDelete");
             }
             log.info("FlashAPI: routes registered for {} at {}", meta.entityName(), collectionPath);
