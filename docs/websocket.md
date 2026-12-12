@@ -108,6 +108,8 @@ flashapi:
 
 ## Behavior
 
+- A client can subscribe to 100 topics at most
+- A client that reads too slowly (more than 10 seconds or 512 KB behind) is disconnected
 - No events are pushed until the client subscribes to at least one topic
 - Disconnection automatically cleans up all subscriptions for that client
 - Messages are sent to all subscribers of the matching topic(s)
@@ -142,6 +144,16 @@ public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
 }
 ```
 
+## Several Instances
+
+By default, clients only hear about the changes made by the instance they are connected to. To share events through Redis:
+
+```properties
+flashapi.websocket.relay=redis
+```
+
+See [scaling.md](scaling.md) for the dependency, the behavior when Redis is down, and how to use another broker. Tenant, scope and permission rules are applied by every instance.
+
 ## Architecture
 
 ```
@@ -170,4 +182,4 @@ public class SseEventBroadcaster implements FlashEventBroadcaster {
 }
 ```
 
-If you register your own `FlashEventBroadcaster` bean, FlashAPI will use it instead of (or in addition to) WebSocket.
+FlashAPI calls your broadcaster in addition to the WebSocket. To replace the WebSocket, also set `flashapi.websocket.enabled=false`. A broadcaster that throws does not affect the others, nor the request.

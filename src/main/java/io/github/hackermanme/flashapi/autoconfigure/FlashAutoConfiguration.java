@@ -1,5 +1,9 @@
 package io.github.hackermanme.flashapi.autoconfigure;
 
+import io.github.hackermanme.flashapi.ratelimit.RateLimitStore;
+import io.github.hackermanme.flashapi.ratelimit.MemoryRateLimitStore;
+import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
+import org.springframework.util.ClassUtils;
 import io.github.hackermanme.flashapi.audit.AuditChain;
 import io.github.hackermanme.flashapi.audit.AuditRelay;
 import io.github.hackermanme.flashapi.audit.AuditSink;
@@ -289,8 +293,14 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public FlashRateLimiter flashRateLimiter() {
-        return new FlashRateLimiter();
+    public FlashRateLimiter flashRateLimiter(ObjectProvider<RateLimitStore> stores) {
+        return new FlashRateLimiter(stores.getIfAvailable(() -> {
+            if (properties.getRateLimit().getStore() == FlashProperties.RateLimitProperties.Store.REDIS) {
+                throw new IllegalStateException(
+                        "FlashAPI: flashapi.rate-limit.store=redis needs spring-boot-starter-data-redis");
+            }
+            return new MemoryRateLimitStore();
+        }));
     }
 
     @Bean
@@ -461,16 +471,35 @@ public class FlashAutoConfiguration {
     }
 
     private void wireWebSocketHandler(List<EntityMetadata> entities) {
-        try {
-            var broadcaster = context.getBean(
-                    io.github.hackermanme.flashapi.service.FlashEventBroadcaster.class);
-            GenericCrudService crudService = context.getBean(GenericCrudService.class);
-            if (broadcaster instanceof io.github.hackermanme.flashapi.websocket.FlashWebSocketHandler handler) {
-                handler.setAccessRules(entities, context.getBean(SecurityEvaluator.class));
+        // the WebSocket and the application's own broadcasters all hear about every event
+        List<FlashEventBroadcaster> broadcasters =
+                context.getBeanProvider(FlashEventBroadcaster.class).orderedStream().toList();
+        if (broadcasters.isEmpty()) return;
+        if (ClassUtils.isPresent("org.springframework.web.socket.WebSocketSession", getClass().getClassLoader())) {
+            WebSocketAccess.grant(broadcasters, entities, context.getBean(SecurityEvaluator.class));
+        }
+        context.getBean(GenericCrudService.class).setEventBroadcaster((entity, type, data) -> {
+            for (FlashEventBroadcaster broadcaster : broadcasters) {
+                try {
+                    broadcaster.broadcast(entity, type, data);
+                } catch (RuntimeException e) {
+                    // the change is committed: one failing listener must not hide it from the others
+                    log.error("FlashAPI: {} failed on {} {}", broadcaster.getClass().getSimpleName(), type, entity, e);
+                }
             }
-            crudService.setEventBroadcaster(broadcaster);
-            log.info("FlashAPI: WebSocket broadcasting enabled");
-        } catch (Exception ignored) {
+        });
+        log.info("FlashAPI: entity events enabled for {} broadcaster(s)", broadcasters.size());
+    }
+
+    /** Apart, because WebSocket is optional. */
+    private static final class WebSocketAccess {
+        static void grant(List<FlashEventBroadcaster> broadcasters, List<EntityMetadata> entities,
+                          SecurityEvaluator securityEvaluator) {
+            for (FlashEventBroadcaster broadcaster : broadcasters) {
+                if (broadcaster instanceof io.github.hackermanme.flashapi.websocket.FlashWebSocketHandler handler) {
+                    handler.setAccessRules(entities, securityEvaluator);
+                }
+            }
         }
     }
 

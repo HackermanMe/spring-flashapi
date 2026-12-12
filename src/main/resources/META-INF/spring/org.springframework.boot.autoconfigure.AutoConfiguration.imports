@@ -1,3 +1,5 @@
 io.github.hackermanme.flashapi.autoconfigure.FlashAutoConfiguration
 io.github.hackermanme.flashapi.websocket.FlashWebSocketConfig
 io.github.hackermanme.flashapi.idempotency.IdempotencyAutoConfiguration
+io.github.hackermanme.flashapi.ratelimit.jdbc.JdbcRateLimitConfiguration
+io.github.hackermanme.flashapi.redis.FlashRedisConfiguration

@@ -1,20 +1,21 @@
 package io.github.hackermanme.flashapi.websocket;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.TextMessage;
-import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.handler.TextWebSocketHandler;
-
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
 import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -22,8 +23,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArraySet;
 
 public class FlashWebSocketHandler extends TextWebSocketHandler implements FlashEventBroadcaster {
 
@@ -31,13 +32,29 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
     private static final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json()
             .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 
+    private static final int SEND_TIMEOUT_MILLIS = 10_000;
+    private static final int SEND_BUFFER_BYTES = 512 * 1024;
+    private static final int MAX_TOPICS = 100;
+    private static final int MAX_TOPIC_LENGTH = 200;
+
     /** Session attribute holding the tenant resolved during the handshake. */
     static final String TENANT_ATTRIBUTE = "flashapi.tenant";
     static final String SCOPES_ATTRIBUTE = "flashapi.scopes";
 
-    private final Map<String, Set<WebSocketSession>> subscriptions = new ConcurrentHashMap<>();
+    private record Client(WebSocketSession session, Set<String> topics) {}
+
+    /**
+     * An event on its way to the clients of every instance, with what is needed to choose them.
+     *
+     * @param known whether the entity is one of FlashAPI: an instance that does not know it must not guess
+     */
+    private record Event(String origin, String entity, boolean known, String tenant, String scope, String message) {}
+
+    private final String instance = UUID.randomUUID().toString();
+    private final Map<String, Client> clients = new ConcurrentHashMap<>();
     private volatile Map<String, EntityMetadata> entities = Map.of();
     private volatile SecurityEvaluator securityEvaluator;
+    private EventRelay relay;
 
     public void setAccessRules(List<EntityMetadata> all, SecurityEvaluator evaluator) {
         Map<String, EntityMetadata> byName = new HashMap<>();
@@ -46,27 +63,32 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
         this.entities = byName;
     }
 
+    /** Shares events with the other instances. */
+    void setRelay(EventRelay relay) {
+        this.relay = relay;
+        relay.listen(this::receive);
+    }
+
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         log.debug("FlashAPI WebSocket: client connected [{}]", session.getId());
+        // two requests can have something to say to the same client at the same time
+        var safe = new ConcurrentWebSocketSessionDecorator(session, SEND_TIMEOUT_MILLIS, SEND_BUFFER_BYTES);
+        clients.put(session.getId(), new Client(safe, ConcurrentHashMap.newKeySet()));
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         try {
             Map<String, Object> msg = mapper.readValue(message.getPayload(), Map.class);
-            String action = (String) msg.get("action");
             String topic = (String) msg.get("topic");
+            Client client = clients.get(session.getId());
+            if (client == null || topic == null || topic.isEmpty()) return;
 
-            if (topic == null || topic.isEmpty()) return;
-
-            if ("subscribe".equals(action)) {
-                subscriptions.computeIfAbsent(topic, k -> new CopyOnWriteArraySet<>()).add(session);
-            } else if ("unsubscribe".equals(action)) {
-                Set<WebSocketSession> sessions = subscriptions.get(topic);
-                if (sessions != null) {
-                    sessions.remove(session);
-                }
+            if ("subscribe".equals(msg.get("action"))) {
+                if (topic.length() <= MAX_TOPIC_LENGTH && client.topics().size() < MAX_TOPICS) client.topics().add(topic);
+            } else if ("unsubscribe".equals(msg.get("action"))) {
+                client.topics().remove(topic);
             }
         } catch (Exception e) {
             log.debug("FlashAPI WebSocket: invalid message from [{}]", session.getId());
@@ -75,41 +97,84 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        for (Set<WebSocketSession> sessions : subscriptions.values()) {
-            sessions.remove(session);
-        }
+        clients.remove(session.getId());
     }
 
     @Override
     public void broadcast(String entity, String eventType, Map<String, Object> data) {
-        Map<String, Object> message = Map.of(
-                "type", eventType,
-                "entity", entity,
-                "data", data != null ? data : Map.of(),
-                "timestamp", Instant.now().toString()
-        );
-
-        String payload;
+        EntityMetadata meta = entities.get(entity);
+        Object scope = meta != null && meta.isScoped() && data != null ? data.get(meta.scopeField()) : null;
+        Event event;
+        String shared;
         try {
-            payload = mapper.writeValueAsString(message);
-        } catch (Exception e) {
+            event = new Event(instance, entity, meta != null, TenantContext.get(),
+                    scope == null ? null : scope.toString(), mapper.writeValueAsString(Map.of(
+                    "type", eventType,
+                    "entity", entity,
+                    "data", data != null ? data : Map.of(),
+                    "timestamp", Instant.now().toString())));
+            shared = relay == null ? null : mapper.writeValueAsString(event);
+        } catch (JsonProcessingException e) {
             log.error("FlashAPI WebSocket: failed to serialize event", e);
             return;
         }
 
-        TextMessage textMessage = new TextMessage(payload);
-        Set<WebSocketSession> globalSubs = subscriptions.get("/topic/entities");
-        Set<WebSocketSession> entitySubs = subscriptions.get("/topic/" + entity.toLowerCase());
+        deliver(event);
+        if (shared == null) return;
+        try {
+            relay.publish(shared);
+        } catch (RuntimeException e) {
+            log.warn("FlashAPI WebSocket: an event of {} did not reach the other instances", entity, e);
+        }
+    }
 
-        EntityMetadata meta = entities.get(entity);
-        String tenant = TenantContext.get();
-        Object scope = meta != null && meta.isScoped() && data != null ? data.get(meta.scopeField()) : null;
-        sendToAll(globalSubs, textMessage, meta, tenant, scope);
-        sendToAll(entitySubs, textMessage, meta, tenant, scope);
+    private void receive(String shared) {
+        Event event;
+        try {
+            event = mapper.readValue(shared, Event.class);
+        } catch (JsonProcessingException e) {
+            log.warn("FlashAPI WebSocket: unreadable event from another instance", e);
+            return;
+        }
+        if (instance.equals(event.origin())) return;
+        // as on the instance that sent it: a PermissionResolver may look at the tenant
+        TenantContext.set(event.tenant());
+        try {
+            deliver(event);
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private void deliver(Event event) {
+        EntityMetadata meta = entities.get(event.entity());
+        // during a deployment, the sender can be ahead: without its rules, nobody may see the event
+        if (meta == null && event.known()) return;
+        String topic = "/topic/" + event.entity().toLowerCase();
+        TextMessage message = new TextMessage(event.message());
+        for (Client client : clients.values()) {
+            if (client.topics().contains("/topic/entities")) send(client.session(), message, meta, event);
+            if (client.topics().contains(topic)) send(client.session(), message, meta, event);
+        }
+    }
+
+    private void send(WebSocketSession session, TextMessage message, EntityMetadata meta, Event event) {
+        if (!session.isOpen()) {
+            clients.remove(session.getId());
+            return;
+        }
+        if (!mayReceive(session, meta, event.tenant(), event.scope())) return;
+        try {
+            session.sendMessage(message);
+        } catch (IOException | RuntimeException e) {
+            // closed meanwhile, or too slow: the others must still receive the event
+            log.debug("FlashAPI WebSocket: failed to send to [{}], removing", session.getId(), e);
+            clients.remove(session.getId());
+        }
     }
 
     /** Same rules as the REST API: tenant isolation first, then read permission. */
-    private boolean mayReceive(WebSocketSession session, EntityMetadata meta, String tenant, Object scope) {
+    private boolean mayReceive(WebSocketSession session, EntityMetadata meta, String tenant, String scope) {
         if (meta == null) return true; // custom event, not tied to a FlashAPI entity
         if (meta.isMultiTenant()
                 && (tenant == null || !tenant.equals(session.getAttributes().get(TENANT_ATTRIBUTE)))) {
@@ -121,29 +186,5 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
             return false;
         }
         return securityEvaluator.canRead(meta, session.getPrincipal());
-    }
-
-    private void sendToAll(Set<WebSocketSession> sessions, TextMessage message,
-                           EntityMetadata meta, String tenant, Object scope) {
-        if (sessions == null) return;
-        for (WebSocketSession session : sessions) {
-            if (session.isOpen()) {
-                if (!mayReceive(session, meta, tenant, scope)) continue;
-                try {
-                    session.sendMessage(message);
-                } catch (IOException e) {
-                    log.debug("FlashAPI WebSocket: failed to send to [{}], removing", session.getId());
-                    removeSession(session);
-                }
-            } else {
-                removeSession(session);
-            }
-        }
-    }
-
-    private void removeSession(WebSocketSession session) {
-        for (Set<WebSocketSession> sessions : subscriptions.values()) {
-            sessions.remove(session);
-        }
     }
 }

@@ -14,6 +14,7 @@ Les clés d'idempotence empêchent le traitement en double des requêtes. Si le 
 flashapi:
   idempotency:
     enabled: true
+    store: jpa              # ou redis, voir scaling.md
     ttl-hours: 24
     cleanup-interval-hours: 6
     max-body-size: 1048576   # octets ; au-delà, la requête avec clé est refusée (413)
@@ -82,7 +83,7 @@ Idempotency-Key: abc123
 
 ## Expiration
 
-Une clé est propre à l'utilisateur et au tenant qui l'envoient : un autre utilisateur ne reçoit jamais votre réponse.
+Une clé est propre à l'utilisateur et au tenant qui l'envoient : un autre utilisateur ne reçoit jamais votre réponse. Les visiteurs non authentifiés partagent le même espace : leurs clés doivent être imprévisibles (UUID v4).
 
 Tant que la première requête s'exécute, un doublon reçoit **409** (`IDEMPOTENCY_IN_PROGRESS`). Une requête en échec libère la clé.
 

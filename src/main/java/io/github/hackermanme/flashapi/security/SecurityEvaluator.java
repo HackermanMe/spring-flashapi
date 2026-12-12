@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.security;
 
+import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
@@ -42,14 +43,16 @@ public class SecurityEvaluator {
         if (resolver == null) return authoritiesOf(principal);
 
         long now = System.currentTimeMillis();
-        CachedPermissions cached = permissionCache.get(principal.getName());
+        // a resolver may answer differently in each tenant
+        String key = TenantContext.get() + "\n" + principal.getName();
+        CachedPermissions cached = permissionCache.get(key);
         if (cached != null && cached.expiresAt() > now) return cached.permissions();
         try {
             Collection<String> permissions = Set.copyOf(resolver.permissionsOf(principal));
             if (permissionCacheMillis > 0) {
                 // ponytail: drops everything when full; an LRU if one instance ever serves that many users
                 if (permissionCache.size() >= MAX_CACHED_USERS) permissionCache.clear();
-                permissionCache.put(principal.getName(), new CachedPermissions(permissions, now + permissionCacheMillis));
+                permissionCache.put(key, new CachedPermissions(permissions, now + permissionCacheMillis));
             }
             return permissions;
         } catch (RuntimeException e) {

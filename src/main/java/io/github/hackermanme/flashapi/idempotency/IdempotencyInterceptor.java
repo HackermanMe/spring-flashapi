@@ -12,7 +12,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.dao.DataAccessException;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.util.ContentCachingResponseWrapper;
 import org.springframework.web.util.WebUtils;
@@ -67,7 +68,7 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         } catch (IdempotencyConflictException e) {
             problems.write(response, new FlashApiException(ErrorCode.IDEMPOTENCY_CONFLICT));
             return false;
-        } catch (PersistenceException | DataAccessException e) {
+        } catch (PersistenceException | DataIntegrityViolationException | ConcurrencyFailureException e) {
             // another request reserved the same key between the lookup and the insert
             log.debug("Could not reserve idempotency key '{}'", rawKey, e);
             writeInProgress(response);

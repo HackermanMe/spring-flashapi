@@ -1,88 +1,63 @@
 package io.github.hackermanme.flashapi.ratelimit;
 
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.time.Duration;
+import java.util.Optional;
 
 /**
- * In-memory sliding-window rate limiter per entity per client IP.
- * Thread-safe, zero allocation on the hot path after warmup.
+ * Fixed-window limit per entity and client. Extend it to tell clients apart by something else than
+ * their address, implement {@link RateLimitStore} to count somewhere else.
  */
-public final class FlashRateLimiter {
+public class FlashRateLimiter {
 
-    private final ConcurrentHashMap<String, TokenBucket> buckets = new ConcurrentHashMap<>();
-    private volatile long lastCleanup;
+    private static final Logger log = LoggerFactory.getLogger(FlashRateLimiter.class);
 
-    public boolean isAllowed(EntityMetadata meta, String clientIp) {
-        if (!meta.rateLimitEnabled()) return true;
+    public record Decision(boolean allowed, int remaining, int resetSeconds) {}
 
-        // without this, every client address ever seen stays in memory
+    private final RateLimitStore store;
+    private volatile long lastWarning;
+
+    public FlashRateLimiter() {
+        this(new MemoryRateLimitStore());
+    }
+
+    public FlashRateLimiter(RateLimitStore store) {
+        this.store = store;
+    }
+
+    /** Who the request is counted for, null for no limit. */
+    protected String clientOf(HttpServletRequest request) {
+        // X-Forwarded-For is client-controlled; behind a proxy set server.forward-headers-strategy
+        return request.getRemoteAddr();
+    }
+
+    /** Counts this request. Empty when there is no limit for it. */
+    public final Optional<Decision> check(EntityMetadata meta, HttpServletRequest request) {
+        if (!meta.rateLimitEnabled()) return Optional.empty();
+        String client = clientOf(request);
+        if (client == null) return Optional.empty();
+        RateLimitStore.Hits hits;
+        try {
+            hits = store.hit(meta.path() + ":" + client, Duration.ofSeconds(meta.rateLimitWindow()));
+        } catch (RuntimeException e) {
+            // a limit protects the service: losing the counter must not be what stops it
+            warn(e);
+            return Optional.empty();
+        }
+        long remaining = Math.max(0, meta.rateLimitRequests() - hits.count());
+        // rounded up: a client that waits this long never comes back too early
+        long reset = Math.max(1, hits.resetIn().plusMillis(999).toSeconds());
+        return Optional.of(new Decision(hits.count() <= meta.rateLimitRequests(), (int) remaining, (int) reset));
+    }
+
+    private void warn(RuntimeException e) {
         long now = System.currentTimeMillis();
-        if (now - lastCleanup >= 1000) {
-            lastCleanup = now;
-            cleanup();
-        }
-
-        String key = meta.path() + ":" + clientIp;
-        TokenBucket bucket = buckets.computeIfAbsent(key,
-                k -> new TokenBucket(meta.rateLimitRequests(), meta.rateLimitWindow()));
-        return bucket.tryConsume();
-    }
-
-    public int getRemainingRequests(EntityMetadata meta, String clientIp) {
-        if (!meta.rateLimitEnabled()) return -1;
-        String key = meta.path() + ":" + clientIp;
-        TokenBucket bucket = buckets.get(key);
-        if (bucket == null) return meta.rateLimitRequests();
-        return bucket.remaining();
-    }
-
-    public void cleanup() {
-        long now = System.currentTimeMillis();
-        buckets.entrySet().removeIf(e -> e.getValue().isExpired(now));
-    }
-
-    private static final class TokenBucket {
-        private final int maxTokens;
-        private final long windowMillis;
-        private final AtomicLong tokens;
-        private volatile long windowStart;
-
-        TokenBucket(int maxTokens, int windowSeconds) {
-            this.maxTokens = maxTokens;
-            this.windowMillis = windowSeconds * 1000L;
-            this.tokens = new AtomicLong(maxTokens);
-            this.windowStart = System.currentTimeMillis();
-        }
-
-        boolean tryConsume() {
-            refillIfNeeded();
-            long current = tokens.get();
-            while (current > 0) {
-                if (tokens.compareAndSet(current, current - 1)) {
-                    return true;
-                }
-                current = tokens.get();
-            }
-            return false;
-        }
-
-        int remaining() {
-            refillIfNeeded();
-            return (int) Math.max(0, tokens.get());
-        }
-
-        boolean isExpired(long now) {
-            return now - windowStart > windowMillis * 2;
-        }
-
-        private void refillIfNeeded() {
-            long now = System.currentTimeMillis();
-            if (now - windowStart >= windowMillis) {
-                windowStart = now;
-                tokens.set(maxTokens);
-            }
-        }
+        if (now - lastWarning < 10_000) return;
+        lastWarning = now;
+        log.warn("FlashAPI: the rate limit store is unavailable, requests are not limited", e);
     }
 }

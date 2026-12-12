@@ -3,7 +3,7 @@ package com.example.hardening;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
-import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
+import io.github.hackermanme.flashapi.ratelimit.MemoryRateLimitStore;
 import io.github.hackermanme.flashapi.websocket.FlashWebSocketHandler;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -24,6 +24,7 @@ import org.springframework.web.socket.WebSocketSession;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -42,7 +43,6 @@ class LifecycleTest {
 
     @Autowired MockMvc mvc;
     @Autowired PlatformTransactionManager transactions;
-    @Autowired FlashRateLimiter rateLimiter;
     @Autowired FlashWebSocketHandler webSocket;
 
     @DynamicPropertySource
@@ -129,6 +129,8 @@ class LifecycleTest {
     void eventsCarryingDatesAreDelivered() throws Exception {
         WebSocketSession session = Mockito.mock(WebSocketSession.class);
         Mockito.when(session.isOpen()).thenReturn(true);
+        Mockito.when(session.getId()).thenReturn("dates");
+        webSocket.afterConnectionEstablished(session);
         webSocket.handleMessage(session, new TextMessage("{\"action\":\"subscribe\",\"topic\":\"/topic/entities\"}"));
 
         webSocket.broadcast("CustomThing", "ENTITY_CREATED", Map.of("at", Instant.now()));
@@ -153,15 +155,11 @@ class LifecycleTest {
 
     @Test
     void rateLimiterForgetsIdleClients() throws Exception {
-        for (String ip : new String[]{"10.1.0.1", "10.1.0.2", "10.1.0.3"}) {
-            mvc.perform(get("/api/throttleds").with(request -> {
-                request.setRemoteAddr(ip);
-                return request;
-            })).andExpect(status().isOk());
-        }
-        Thread.sleep(2200);
-        mvc.perform(get("/api/throttleds")).andExpect(status().isOk());
+        var store = new MemoryRateLimitStore();
+        for (String ip : new String[]{"10.1.0.1", "10.1.0.2", "10.1.0.3"}) store.hit(ip, Duration.ofMillis(500));
+        Thread.sleep(1100);
+        store.hit("10.1.0.4", Duration.ofMillis(500));
 
-        assertThat((Map<?, ?>) ReflectionTestUtils.getField(rateLimiter, "buckets")).hasSize(1);
+        assertThat((Map<?, ?>) ReflectionTestUtils.getField(store, "windows")).hasSize(1);
     }
 }

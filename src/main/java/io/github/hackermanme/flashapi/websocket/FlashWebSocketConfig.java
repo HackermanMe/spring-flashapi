@@ -38,8 +38,14 @@ public class FlashWebSocketConfig implements WebSocketConfigurer {
     private final ObjectProvider<ScopeResolver> scopeResolver;
 
     public FlashWebSocketConfig(FlashProperties properties, ObjectProvider<TenantResolver> tenantResolver,
-                                ObjectProvider<ScopeResolver> scopeResolver) {
+                                ObjectProvider<ScopeResolver> scopeResolver, ObjectProvider<EventRelay> relay) {
         this.properties = properties;
+        EventRelay events = relay.getIfAvailable();
+        if (events == null && properties.getWebsocket().getRelay() == FlashProperties.WebSocketProperties.Relay.REDIS) {
+            throw new IllegalStateException(
+                    "FlashAPI: flashapi.websocket.relay=redis needs spring-boot-starter-data-redis");
+        }
+        if (events != null) handler.setRelay(events);
         this.tenantResolver = tenantResolver;
         this.scopeResolver = scopeResolver;
         log.info("FlashAPI: WebSocket enabled at {}/ws", properties.getBasePath());

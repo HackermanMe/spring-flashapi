@@ -3,7 +3,6 @@ package io.github.hackermanme.flashapi.idempotency;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,14 +22,14 @@ public class IdempotencyService {
     static final int PENDING = 0;
     private static final int PENDING_MINUTES = 5;
 
-    private final IdempotencyRepository repository;
+    private final IdempotencyStore store;
     private final ObjectMapper objectMapper;
     private final int ttlHours;
 
-    public IdempotencyService(IdempotencyRepository repository,
+    public IdempotencyService(IdempotencyStore store,
                              ObjectMapper objectMapper,
                              IdempotencyProperties properties) {
-        this.repository = repository;
+        this.store = store;
         this.objectMapper = objectMapper;
         this.ttlHours = properties.getTtlHours();
     }
@@ -39,14 +38,13 @@ public class IdempotencyService {
                                                 String requestPath,
                                                 String requestMethod,
                                                 String requestBody) {
-        Optional<IdempotencyRecord> existing = repository.findByIdempotencyKey(idempotencyKey);
+        return store.find(idempotencyKey)
+                .map(record -> sameRequest(record, requestPath, requestMethod, requestBody));
+    }
 
-        if (existing.isEmpty() || existing.get().getExpiresAt().isBefore(Instant.now())) {
-            return Optional.empty();
-        }
-
-        IdempotencyRecord record = existing.get();
-
+    private IdempotencyRecord sameRequest(IdempotencyRecord record, String requestPath, String requestMethod,
+                                          String requestBody) {
+        String idempotencyKey = record.getIdempotencyKey();
         if (!record.getRequestPath().equals(requestPath)) {
             throw new IdempotencyConflictException(
                 "Idempotency key '" + idempotencyKey + "' was used for " +
@@ -69,39 +67,23 @@ public class IdempotencyService {
         }
 
         log.debug("Idempotency key '{}' found, replaying response", idempotencyKey);
-        return Optional.of(record);
+        return record;
     }
 
-    /**
-     * Returns the record already held for this key, or reserves the key and returns empty.
-     * The unique column rejects a second reservation made at the same time.
-     */
-    @Transactional
+    /** Returns the record already held for this key, or reserves the key and returns empty. */
     public Optional<IdempotencyRecord> reserve(String key, String path, String method, String body) {
-        Optional<IdempotencyRecord> found = repository.findByIdempotencyKey(key);
-        if (found.isPresent()) {
-            if (!found.get().getExpiresAt().isBefore(Instant.now())) {
-                return checkKey(key, path, method, body);
-            }
-            repository.delete(found.get());
-            repository.flush();
-        }
         Instant now = Instant.now();
         // shortcut: a request running longer than PENDING_MINUTES can be replayed, raise it if that happens
-        repository.saveAndFlush(new IdempotencyRecord(key, path, method, fingerprint(body), PENDING,
-                null, null, now, now.plus(PENDING_MINUTES, ChronoUnit.MINUTES)));
-        return Optional.empty();
+        return store.reserve(new IdempotencyRecord(key, path, method, fingerprint(body), PENDING,
+                        null, null, now, now.plus(PENDING_MINUTES, ChronoUnit.MINUTES)))
+                .map(record -> sameRequest(record, path, method, body));
     }
 
     /** Frees a reserved key so that a failed request can be retried. */
-    @Transactional
     public void release(String key) {
-        repository.findByIdempotencyKey(key)
-                .filter(record -> record.getResponseStatus() == PENDING)
-                .ifPresent(repository::delete);
+        store.release(key);
     }
 
-    @Transactional
     public void storeResponse(String idempotencyKey,
                              String requestPath,
                              String requestMethod,
@@ -120,15 +102,8 @@ public class IdempotencyService {
             headersJson = "{}";
         }
 
-        IdempotencyRecord record = repository.findByIdempotencyKey(idempotencyKey).orElse(null);
-        if (record == null) {
-            record = new IdempotencyRecord(idempotencyKey, requestPath, requestMethod,
-                    fingerprint(requestBody), responseStatus, responseBody, headersJson, now, expiresAt);
-        } else {
-            record.complete(responseStatus, responseBody, headersJson, expiresAt);
-        }
-
-        repository.save(record);
+        store.save(new IdempotencyRecord(idempotencyKey, requestPath, requestMethod, fingerprint(requestBody),
+                responseStatus, responseBody, headersJson, now, expiresAt));
         log.debug("Stored idempotency key '{}' with TTL {}h", idempotencyKey, ttlHours);
     }
 
@@ -146,9 +121,8 @@ public class IdempotencyService {
         }
     }
 
-    @Transactional
     public int cleanupExpired() {
-        int deleted = repository.deleteExpired(Instant.now());
+        int deleted = store.deleteExpired();
         if (deleted > 0) {
             log.info("Idempotency cleanup: removed {} expired keys", deleted);
         }
