@@ -1,6 +1,7 @@
 package io.github.hackermanme.flashapi.security;
 
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.concurrent.DelegatingSecurityContextRunnable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -27,11 +28,14 @@ public class SpringSecurityEvaluator extends SecurityEvaluator {
 
     @Override
     protected String getCurrentPrincipalName() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
-            return null;
-        }
-        return auth.getName();
+        // anonymous visitors have a name too, the same for all of them
+        if (getCurrentPrincipal() == null) return null;
+        return SecurityContextHolder.getContext().getAuthentication().getName();
+    }
+
+    @Override
+    public Runnable asCurrentUser(Runnable task) {
+        return new DelegatingSecurityContextRunnable(task, SecurityContextHolder.getContext());
     }
 
     @Override

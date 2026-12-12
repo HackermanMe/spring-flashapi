@@ -12,10 +12,12 @@ import io.github.hackermanme.flashapi.dashboard.DashboardController;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.exception.FlashExceptionHandler;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
+import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
 import io.github.hackermanme.flashapi.controller.RequestPartition;
 import io.github.hackermanme.flashapi.export.BrandingProvider;
 import io.github.hackermanme.flashapi.export.ExportDataset;
 import io.github.hackermanme.flashapi.export.ExportHandler;
+import io.github.hackermanme.flashapi.export.ExportJobs;
 import io.github.hackermanme.flashapi.guard.FeatureGuardHandler;
 import io.github.hackermanme.flashapi.guard.PlanLimitResolver;
 import io.github.hackermanme.flashapi.hooks.HookRegistry;
@@ -164,13 +166,25 @@ public class FlashAutoConfiguration {
     @ConditionalOnMissingBean
     public ExportHandler flashExportHandler(
             org.springframework.beans.factory.ObjectProvider<BrandingProvider> branding,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            org.springframework.beans.factory.ObjectProvider<ExportJobs> jobs) {
         TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
         readOnly.setReadOnly(true);
         return new ExportHandler(
                 properties.getExport().getMaxRows(),
                 properties.getExport().getReportsPath(),
-                context, context, branding.getIfAvailable(), readOnly);
+                context, context, branding.getIfAvailable(), readOnly,
+                jobs.getIfAvailable(), properties.getBasePath() + "/exports/jobs");
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(name = "flashapi.export.background.directory")
+    public ExportJobs flashExportJobs(SecurityEvaluator securityEvaluator) {
+        FlashProperties.BackgroundProperties background = properties.getExport().getBackground();
+        return new ExportJobs(java.nio.file.Path.of(background.getDirectory()), background.getThreshold(),
+                background.getMaxPerUser(), background.getThreads(),
+                java.time.Duration.ofHours(background.getRetentionHours()), securityEvaluator, context);
     }
 
     @Bean
@@ -306,13 +320,20 @@ public class FlashAutoConfiguration {
         registrar.registerAll(entities);
 
         List<ExportDataset<?>> datasets = exportDatasets();
-        if (!datasets.isEmpty() && properties.getExport().isEnabled()) {
+        ExportJobs jobs = context.getBeanProvider(ExportJobs.class).getIfAvailable();
+        if (properties.getExport().isEnabled() && (jobs != null || !datasets.isEmpty())) {
             if (entities.stream().anyMatch(entity -> "exports".equals(entity.path()))) {
                 throw new IllegalStateException("FlashAPI: the path 'exports' is taken by an entity, "
-                        + "ExportDataset beans need it. Set another path on this entity.");
+                        + "ExportDataset beans and background exports need it. Set another path on this entity.");
             }
-            registrar.registerExports(new ExportEndpoint(
-                    datasets, exportHandler, securityEvaluator, partition, multiTenant));
+            if (jobs != null) {
+                registrar.registerExportJobs(
+                        new ExportJobsEndpoint(jobs, exportHandler, securityEvaluator, partition));
+            }
+            if (!datasets.isEmpty()) {
+                registrar.registerExports(new ExportEndpoint(
+                        datasets, exportHandler, securityEvaluator, partition, multiTenant));
+            }
         }
 
         log.info("FlashAPI: {} entities registered, endpoints available at {}/",
