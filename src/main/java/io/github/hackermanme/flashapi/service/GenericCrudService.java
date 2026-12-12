@@ -8,6 +8,7 @@ import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
+import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
 import io.github.hackermanme.flashapi.webhook.WebhookDispatcher;
 import jakarta.persistence.EntityManager;
@@ -57,6 +58,14 @@ public class GenericCrudService {
         this.tenantHandler = tenantHandler;
         this.webhookDispatcher = webhookDispatcher;
         this.hookRegistry = hookRegistry;
+    }
+
+    private volatile Map<Class<?>, EntityMetadata> entities = Map.of();
+
+    public void setEntities(List<EntityMetadata> all) {
+        Map<Class<?>, EntityMetadata> byClass = new HashMap<>();
+        all.forEach(m -> byClass.put(m.entityClass(), m));
+        this.entities = byClass;
     }
 
     public void setMetricsCollector(MetricsCollector metricsCollector) {
@@ -127,6 +136,7 @@ public class GenericCrudService {
         if (pageable.getSort().isSorted()) {
             List<Order> orders = new ArrayList<>();
             pageable.getSort().forEach(o -> {
+                requireSortable(meta, o.getProperty());
                 Path<?> p = root.get(o.getProperty());
                 orders.add(o.isAscending() ? cb.asc(p) : cb.desc(p));
             });
@@ -153,8 +163,22 @@ public class GenericCrudService {
         return Optional.of(entity);
     }
 
+    /** Tenant-checked lookup that also returns soft-deleted rows. */
+    @Transactional(readOnly = true)
+    public Optional<Object> findIncludingDeleted(EntityMetadata meta, Object id) {
+        if (meta.hasCustomLookupField()) {
+            return queryByLookupField(meta, id, false);
+        }
+        return Optional.ofNullable((Object) entityManager.find(meta.resolvedEntityClass(), id))
+                .filter(entity -> tenantHandler.belongsToCurrentTenant(meta, entity));
+    }
+
     @Transactional(readOnly = true)
     public Optional<Object> findByLookupField(EntityMetadata meta, Object lookupValue) {
+        return queryByLookupField(meta, lookupValue, meta.softDelete());
+    }
+
+    private Optional<Object> queryByLookupField(EntityMetadata meta, Object lookupValue, boolean excludeDeleted) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         CriteriaQuery<Object> query = cb.createQuery(Object.class);
         Root<?> root = query.from(meta.resolvedEntityClass());
@@ -162,18 +186,14 @@ public class GenericCrudService {
 
         List<Predicate> preds = new ArrayList<>();
         preds.add(cb.equal(root.get(meta.lookupFieldName()), lookupValue));
-        if (meta.softDelete()) {
+        if (excludeDeleted) {
             preds.add(softDeleteHandler.notDeleted(cb, root));
         }
+        Predicate tenant = tenantHandler.tenantPredicate(cb, root, meta);
+        if (tenant != null) preds.add(tenant);
         query.where(preds.toArray(Predicate[]::new));
 
-        List<Object> results = entityManager.createQuery(query).setMaxResults(1).getResultList();
-        if (results.isEmpty()) return Optional.empty();
-        Object entity = results.get(0);
-        if (!tenantHandler.belongsToCurrentTenant(meta, entity)) {
-            return Optional.empty();
-        }
-        return Optional.of(entity);
+        return entityManager.createQuery(query).setMaxResults(1).getResultList().stream().findFirst();
     }
 
     @Transactional
@@ -215,6 +235,7 @@ public class GenericCrudService {
 
         Map<String, Object> mutableUpdateData = new HashMap<>(data);
         stripCurrentUserField(meta, mutableUpdateData);
+        if (meta.isMultiTenant()) mutableUpdateData.remove(meta.tenantField());
         applyFields(instance, meta.updatableFields(), mutableUpdateData, meta);
         fillAuditFields(instance, false);
 
@@ -253,6 +274,7 @@ public class GenericCrudService {
             Object realId = extractPrimaryKey(meta, instance);
             boolean deleted = softDeleteHandler.softDelete(meta, realId);
             if (deleted) {
+                auditService.logDelete(meta, instance);
                 hookRegistry.invokeHooks(FlashAfterDelete.class, instance, request);
                 updateCounters(meta, instance, false);
                 webhookDispatcher.dispatch(meta, "DELETE", instance);
@@ -278,25 +300,18 @@ public class GenericCrudService {
     @Transactional
     public boolean restore(EntityMetadata meta, Object id) {
         if (!meta.softDelete()) return false;
-        Object instance;
-        Object realId;
-        if (meta.hasCustomLookupField()) {
-            instance = findByLookupField(meta, id).orElse(null);
-            if (instance == null) return false;
-            realId = extractPrimaryKey(meta, instance);
-        } else {
-            instance = entityManager.find(meta.resolvedEntityClass(), id);
-            if (instance == null) return false;
-            realId = id;
-        }
-        boolean restored = softDeleteHandler.restore(meta, realId);
+        Object instance = findIncludingDeleted(meta, id).orElse(null);
+        if (instance == null) return false;
+        Object deletedAt = softDeleteHandler.deletedAt(meta, instance);
+        boolean restored = softDeleteHandler.restore(meta, extractPrimaryKey(meta, instance));
         if (restored) {
+            auditService.logRestore(meta, instance, softDeleteHandler.attributeName(), deletedAt);
             broadcastEvent(meta, "RESTORE", instance);
         }
         return restored;
     }
 
-    private Object extractPrimaryKey(EntityMetadata meta, Object instance) {
+    public Object extractPrimaryKey(EntityMetadata meta, Object instance) {
         try {
             return meta.primaryKeyField().javaField().get(instance);
         } catch (IllegalAccessException e) {
@@ -332,7 +347,7 @@ public class GenericCrudService {
             String pattern = "%" + searchTerm.toLowerCase() + "%";
             List<Predicate> searchPredicates = new ArrayList<>();
             for (FieldMetadata field : meta.fields()) {
-                if (field.type() == String.class) {
+                if (field.type() == String.class && field.isVisibleInResponse()) {
                     searchPredicates.add(cb.like(cb.lower(root.get(field.name())), pattern));
                 }
             }
@@ -377,6 +392,11 @@ public class GenericCrudService {
                     if (join == null) {
                         join = root.join(relationName);
                         joins.put(relationName, join);
+                        EntityMetadata target = entities.get(relation.targetEntity());
+                        if (target != null && target.isMultiTenant()) {
+                            predicates.add(TenantContext.get() == null ? cb.disjunction()
+                                    : cb.equal(join.get(target.tenantField()), TenantContext.get()));
+                        }
                     }
 
                     // Build predicate on joined entity
@@ -391,7 +411,7 @@ public class GenericCrudService {
 
             // Standard field filter
             FieldMetadata field = fieldMap.get(parsed.fieldName);
-            if (field == null) continue;
+            if (field == null || !field.isVisibleInResponse()) continue;
 
             Predicate p = buildPredicate(cb, root.get(parsed.fieldName), parsed.operator, value, field.type());
             if (p != null) predicates.add(p);
@@ -493,6 +513,7 @@ public class GenericCrudService {
             } else {
                 // Resolve FK ID to managed entity reference
                 Object convertedId = coerce(idValue, descriptor.targetIdType());
+                requireSameTenant(descriptor.targetEntity(), convertedId);
                 Object reference = entityManager.getReference(EntityMetadata.resolveClass(descriptor.targetEntity()), convertedId);
                 try {
                     descriptor.relationField().set(instance, reference);
@@ -500,6 +521,26 @@ public class GenericCrudService {
                     throw new IllegalStateException("Cannot set relation " + descriptor.relationField().getName(), e);
                 }
             }
+        }
+    }
+
+    private void requireSameTenant(Class<?> targetClass, Object id) {
+        EntityMetadata target = entities.get(targetClass);
+        if (target == null || !target.isMultiTenant()) return;
+        // outside an HTTP request (jobs, scripts) there is no tenant to enforce
+        if (TenantContext.get() == null && getCurrentRequest() == null) return;
+        Object entity = entityManager.find(target.resolvedEntityClass(), id);
+        if (TenantContext.get() == null || entity == null
+                || !tenantHandler.belongsToCurrentTenant(target, entity)) {
+            throw new IllegalArgumentException(target.entityName() + " not found: " + id);
+        }
+    }
+
+    private void requireSortable(EntityMetadata meta, String property) {
+        boolean visible = meta.visibleFields().stream().anyMatch(f -> f.name().equals(property))
+                || meta.relationsByName().containsKey(property);
+        if (!visible) {
+            throw new IllegalArgumentException("Cannot sort by: " + property);
         }
     }
 
@@ -568,6 +609,10 @@ public class GenericCrudService {
     private Class<?> inferFieldType(Class<?> targetEntity, String fieldName) {
         try {
             java.lang.reflect.Field field = targetEntity.getDeclaredField(fieldName);
+            if (field.isAnnotationPresent(io.github.hackermanme.flashapi.annotation.FlashHidden.class)
+                    || field.isAnnotationPresent(io.github.hackermanme.flashapi.annotation.FlashWriteOnly.class)) {
+                return null;
+            }
             return field.getType();
         } catch (NoSuchFieldException e) {
             // Try parent class

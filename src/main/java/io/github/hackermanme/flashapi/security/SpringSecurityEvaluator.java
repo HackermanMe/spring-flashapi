@@ -48,8 +48,12 @@ public class SpringSecurityEvaluator extends SecurityEvaluator {
 
     @Override
     protected Collection<String> getCurrentAuthorities() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) {
+        return authoritiesOf(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Override
+    protected Collection<String> authoritiesOf(java.security.Principal principal) {
+        if (!(principal instanceof Authentication auth)) {
             return Set.of();
         }
         return auth.getAuthorities().stream()

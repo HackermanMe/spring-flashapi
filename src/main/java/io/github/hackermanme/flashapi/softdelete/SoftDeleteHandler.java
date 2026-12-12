@@ -83,6 +83,20 @@ public class SoftDeleteHandler {
         throw new NoSuchFieldException(fieldName);
     }
 
+    public String attributeName() {
+        return deletedAtColumn;
+    }
+
+    public Object deletedAt(EntityMetadata meta, Object entity) {
+        try {
+            var field = findField(meta.resolvedEntityClass(), deletedAtColumn);
+            field.setAccessible(true);
+            return field.get(entity);
+        } catch (NoSuchFieldException | IllegalAccessException e) {
+            return null;
+        }
+    }
+
     public boolean isDeleted(EntityMetadata meta, Object entity) {
         try {
             var field = findField(meta.resolvedEntityClass(), deletedAtColumn);

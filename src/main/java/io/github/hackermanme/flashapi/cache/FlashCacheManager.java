@@ -6,6 +6,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public final class FlashCacheManager {
 
     private static final Logger log = LoggerFactory.getLogger(FlashCacheManager.class);
@@ -23,7 +26,13 @@ public final class FlashCacheManager {
             Cache cache = cacheManager.getCache(cacheName(meta));
             if (cache == null) return null;
             Cache.ValueWrapper wrapper = cache.get(key);
-            return wrapper != null ? wrapper.get() : null;
+            // entries are [expiresAtMillis, value]: Spring's Cache abstraction has no per-entry TTL
+            if (wrapper == null || !(wrapper.get() instanceof List<?> entry)) return null;
+            if (((Number) entry.get(0)).longValue() < System.currentTimeMillis()) {
+                cache.evict(key);
+                return null;
+            }
+            return entry.get(1);
         } catch (Exception e) {
             log.warn("FlashAPI: cache read failed for {}, bypassing: {}", meta.entityName(), e.getMessage());
             return null;
@@ -35,7 +44,9 @@ public final class FlashCacheManager {
         try {
             Cache cache = cacheManager.getCache(cacheName(meta));
             if (cache != null) {
-                cache.put(key, value);
+                long expiresAt = meta.cacheTtl() > 0
+                        ? System.currentTimeMillis() + meta.cacheTtl() * 1000L : Long.MAX_VALUE;
+                cache.put(key, new ArrayList<>(List.of(expiresAt, value)));
             }
         } catch (Exception e) {
             log.warn("FlashAPI: cache write failed for {}, bypassing: {}", meta.entityName(), e.getMessage());

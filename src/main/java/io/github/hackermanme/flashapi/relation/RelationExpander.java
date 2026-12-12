@@ -2,9 +2,15 @@ package io.github.hackermanme.flashapi.relation;
 
 import io.github.hackermanme.flashapi.annotation.FlashHidden;
 import io.github.hackermanme.flashapi.annotation.FlashWriteOnly;
+import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.RelationMetadata;
+import io.github.hackermanme.flashapi.security.SecurityEvaluator;
+import io.github.hackermanme.flashapi.security.SecurityResult;
+import io.github.hackermanme.flashapi.tenant.TenantContext;
+import io.github.hackermanme.flashapi.tenant.TenantHandler;
+import org.hibernate.Hibernate;
 
 import java.lang.reflect.Field;
 import java.util.*;
@@ -14,8 +20,30 @@ public final class RelationExpander {
     private final int maxDepth;
     private volatile Map<Class<?>, EntityMetadata> metadataRegistry = Map.of();
 
-    public RelationExpander(int maxDepth) {
+    private final SecurityEvaluator securityEvaluator;
+    private final TenantHandler tenantHandler;
+
+    public RelationExpander(int maxDepth, SecurityEvaluator securityEvaluator, TenantHandler tenantHandler) {
         this.maxDepth = maxDepth;
+        this.securityEvaluator = securityEvaluator;
+        this.tenantHandler = tenantHandler;
+    }
+
+    /** Filtering on a related entity's fields reveals them, so it needs the same rights as listing it. */
+    public boolean canFilter(EntityMetadata meta, String filterKey) {
+        String[] parts = filterKey.split("\\.");
+        if (parts.length < 2 || "id".equals(parts[1])) return true;
+        RelationMetadata rel = meta.relationsByName().get(parts[0]);
+        return rel == null || canAccess(metadataRegistry.get(rel.targetEntity()), CrudOperation.LIST);
+    }
+
+    private boolean canAccess(EntityMetadata target, CrudOperation operation) {
+        return target == null || securityEvaluator.evaluate(target, operation) == SecurityResult.ALLOWED;
+    }
+
+    private boolean inCurrentTenant(EntityMetadata target, Object item) {
+        if (target == null || !target.isMultiTenant()) return true;
+        return TenantContext.get() != null && tenantHandler.belongsToCurrentTenant(target, item);
     }
 
     public void setMetadataRegistry(List<EntityMetadata> entities) {
@@ -48,16 +76,24 @@ public final class RelationExpander {
 
         for (String expand : expandFields) {
             RelationMetadata rel = meta.relationsByName().get(expand);
-            if (rel == null) continue;
+            if (rel == null || rel.javaField().isAnnotationPresent(FlashHidden.class)
+                    || rel.javaField().isAnnotationPresent(FlashWriteOnly.class)) continue;
+
+            EntityMetadata target = metadataRegistry.get(rel.targetEntity());
+            boolean many = rel.type() == RelationMetadata.RelationType.ONE_TO_MANY
+                    || rel.type() == RelationMetadata.RelationType.MANY_TO_MANY;
+            if (!canAccess(target, many ? CrudOperation.LIST : CrudOperation.READ)) continue;
 
             try {
                 Object related = rel.javaField().get(entity);
                 if (related == null) {
                     map.put(expand, null);
                 } else if (related instanceof Collection<?> collection) {
-                    map.put(expand, serializeCollection(rel.targetEntity(), collection));
+                    map.put(expand, serializeCollection(rel.targetEntity(),
+                            collection.stream().filter(item -> inCurrentTenant(target, item)).toList()));
                 } else {
-                    map.put(expand, serializeRelatedEntity(related));
+                    Object real = Hibernate.unproxy(related);
+                    map.put(expand, inCurrentTenant(target, real) ? serializeRelatedEntity(real) : null);
                 }
             } catch (IllegalAccessException e) {
                 map.put(expand, null);
@@ -70,7 +106,7 @@ public final class RelationExpander {
     private List<Map<String, Object>> serializeCollection(Class<?> targetClass, Collection<?> collection) {
         List<Map<String, Object>> list = new ArrayList<>();
         for (Object item : collection) {
-            list.add(serializeRelatedEntity(item));
+            list.add(serializeRelatedEntity(Hibernate.unproxy(item)));
         }
         return list;
     }

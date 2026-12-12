@@ -63,6 +63,14 @@ public class IdempotencyRecord {
         this.expiresAt = expiresAt;
     }
 
+    /** Turns the pending reservation into a replayable response. */
+    void complete(int status, String body, String headers, Instant expires) {
+        this.responseStatus = status;
+        this.responseBody = body;
+        this.responseHeaders = headers;
+        this.expiresAt = expires;
+    }
+
     // Getters
 
     public Long getId() {

@@ -42,14 +42,29 @@ public class SecurityEvaluator {
             return SecurityResult.ALLOWED;
         }
 
-        Collection<String> userAuthorities = getCurrentAuthorities();
-        for (String role : normalizeRoles(requiredRoles)) {
-            if (userAuthorities.contains(role) || userAuthorities.contains("ROLE_" + role)) {
-                return SecurityResult.ALLOWED;
-            }
-        }
+        return hasAny(getCurrentAuthorities(), requiredRoles) ? SecurityResult.ALLOWED : SecurityResult.FORBIDDEN;
+    }
 
-        return SecurityResult.FORBIDDEN;
+    /** Read access for a principal outside the request thread, e.g. a WebSocket session. */
+    public boolean canRead(EntityMetadata metadata, java.security.Principal principal) {
+        FlashSecured secured = metadata.resolvedEntityClass().getAnnotation(FlashSecured.class);
+        if (secured == null) return true;
+        String[] roles = resolveRoles(secured, CrudOperation.READ);
+        if (roles.length == 1 && PERMIT_ALL.equals(roles[0])) return true;
+        if (principal == null) return false;
+        if (roles.length == 0 || (roles.length == 1 && AUTHENTICATED.equals(roles[0]))) return true;
+        return hasAny(authoritiesOf(principal), roles);
+    }
+
+    private static boolean hasAny(Collection<String> authorities, String[] requiredRoles) {
+        for (String role : normalizeRoles(requiredRoles)) {
+            if (authorities.contains(role) || authorities.contains("ROLE_" + role)) return true;
+        }
+        return false;
+    }
+
+    protected Collection<String> authoritiesOf(java.security.Principal principal) {
+        return Set.of();
     }
 
     private String[] resolveRoles(FlashSecured secured, CrudOperation operation) {

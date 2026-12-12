@@ -1,12 +1,18 @@
 package io.github.hackermanme.flashapi.idempotency;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.hackermanme.flashapi.tenant.TenantResolver;
+import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -18,37 +24,54 @@ import java.util.concurrent.TimeUnit;
 @ConditionalOnProperty(prefix = "flashapi.idempotency", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(IdempotencyProperties.class)
 @EnableScheduling
+@AutoConfigurationPackage(basePackageClasses = IdempotencyRecord.class)
 public class IdempotencyAutoConfiguration implements WebMvcConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(IdempotencyAutoConfiguration.class);
 
-    private final IdempotencyService idempotencyService;
+    private final ObjectProvider<IdempotencyService> idempotencyService;
+    private final ObjectProvider<IdempotencyInterceptor> idempotencyInterceptor;
 
-    public IdempotencyAutoConfiguration(IdempotencyService idempotencyService, IdempotencyProperties properties) {
+    public IdempotencyAutoConfiguration(ObjectProvider<IdempotencyService> idempotencyService,
+                                        ObjectProvider<IdempotencyInterceptor> idempotencyInterceptor,
+                                        IdempotencyProperties properties) {
         this.idempotencyService = idempotencyService;
+        this.idempotencyInterceptor = idempotencyInterceptor;
         log.info("FlashAPI Idempotency enabled (TTL: {}h, cleanup: every {}h)",
             properties.getTtlHours(), properties.getCleanupIntervalHours());
     }
 
     @Bean
-    public IdempotencyService idempotencyService(IdempotencyRepository repository,
+    public IdempotencyService idempotencyService(EntityManager entityManager,
                                                  ObjectMapper objectMapper,
                                                  IdempotencyProperties properties) {
+        // built here: the application's repository scan does not cover this package
+        IdempotencyRepository repository =
+                new JpaRepositoryFactory(entityManager).getRepository(IdempotencyRepository.class);
         return new IdempotencyService(repository, objectMapper, properties);
     }
 
     @Bean
-    public IdempotencyInterceptor idempotencyInterceptor(IdempotencyService idempotencyService) {
-        return new IdempotencyInterceptor(idempotencyService);
+    public IdempotencyInterceptor idempotencyInterceptor(IdempotencyService service,
+                                                         ObjectProvider<TenantResolver> tenantResolver,
+                                                         EntityManager entityManager) {
+        return new IdempotencyInterceptor(service, tenantResolver, entityManager);
+    }
+
+    @Bean
+    public FilterRegistrationBean<IdempotencyFilter> idempotencyFilter(IdempotencyProperties properties) {
+        var registration = new FilterRegistrationBean<>(new IdempotencyFilter(properties.getMaxBodySize()));
+        registration.setOrder(0); // after Spring Security (-100)
+        return registration;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(idempotencyInterceptor(idempotencyService));
+        registry.addInterceptor(idempotencyInterceptor.getObject());
     }
 
     @Scheduled(fixedRateString = "${flashapi.idempotency.cleanup-interval-hours:6}", timeUnit = TimeUnit.HOURS)
     public void cleanupExpiredKeys() {
-        idempotencyService.cleanupExpired();
+        idempotencyService.getObject().cleanupExpired();
     }
 }

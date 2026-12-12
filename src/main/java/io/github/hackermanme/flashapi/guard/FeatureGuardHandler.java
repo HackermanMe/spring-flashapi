@@ -1,6 +1,7 @@
 package io.github.hackermanme.flashapi.guard;
 
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import io.github.hackermanme.flashapi.tenant.TenantContext;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -47,7 +48,11 @@ public class FeatureGuardHandler {
     private long countRecords(EntityMetadata meta) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         CriteriaQuery<Long> query = cb.createQuery(Long.class);
-        query.select(cb.count(query.from(meta.resolvedEntityClass())));
+        var root = query.from(meta.resolvedEntityClass());
+        query.select(cb.count(root));
+        if (meta.isMultiTenant() && TenantContext.get() != null) {
+            query.where(cb.equal(root.get(meta.tenantField()), TenantContext.get()));
+        }
         return entityManager.createQuery(query).getSingleResult();
     }
 }

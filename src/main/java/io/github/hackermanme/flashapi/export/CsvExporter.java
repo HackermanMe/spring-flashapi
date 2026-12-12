@@ -32,11 +32,19 @@ public final class CsvExporter {
             for (int i = 0; i < columns.size(); i++) {
                 if (i > 0) writer.write(',');
                 Object value = readField(columns.get(i), entity);
-                writer.write(escapeCsv(value == null ? "" : value.toString()));
+                writer.write(escapeCsv(cellText(value)));
             }
             writer.write("\r\n");
             writer.flush();
         }
+    }
+
+    private static String cellText(Object value) {
+        if (value == null) return "";
+        String text = value.toString();
+        // spreadsheets execute text starting with these characters as a formula
+        boolean formula = !(value instanceof Number) && !text.isEmpty() && "=+-@\t\r".indexOf(text.charAt(0)) >= 0;
+        return formula ? "'" + text : text;
     }
 
     private static String escapeCsv(String value) {

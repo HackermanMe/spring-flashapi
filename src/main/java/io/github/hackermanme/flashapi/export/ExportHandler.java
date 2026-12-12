@@ -2,7 +2,6 @@ package io.github.hackermanme.flashapi.export;
 
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
-import io.github.hackermanme.flashapi.service.GenericCrudService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 public final class ExportHandler {
 
@@ -24,18 +24,17 @@ public final class ExportHandler {
     private static final DateTimeFormatter TIMESTAMP_FMT = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
     private static final int FETCH_BATCH_SIZE = 500;
 
-    private final GenericCrudService crudService;
     private final int maxRows;
     private final String reportsPath;
 
-    public ExportHandler(GenericCrudService crudService, int maxRows, String reportsPath) {
-        this.crudService = crudService;
+    public ExportHandler(int maxRows, String reportsPath) {
         this.maxRows = maxRows;
         this.reportsPath = reportsPath;
     }
 
     public void export(EntityMetadata meta, ExportFormat format, Map<String, String> filters,
-                       String sortParam, HttpServletResponse response) throws IOException {
+                       String sortParam, HttpServletResponse response,
+                       BiFunction<Pageable, Map<String, String>, Page<Object>> pages) throws IOException {
 
         validateFormatAvailability(format);
 
@@ -46,7 +45,7 @@ public final class ExportHandler {
         response.setContentType(format.contentType());
         response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
 
-        List<Object> entities = fetchAll(meta, filters, sortParam);
+        List<Object> entities = fetchAll(meta, filters, sortParam, pages);
 
         switch (format) {
             case CSV -> CsvExporter.write(response.getOutputStream(), columns, entities);
@@ -61,14 +60,15 @@ public final class ExportHandler {
         log.info("FlashAPI: exported {} {} records as {}", entities.size(), meta.entityName(), format);
     }
 
-    private List<Object> fetchAll(EntityMetadata meta, Map<String, String> filters, String sortParam) {
+    private List<Object> fetchAll(EntityMetadata meta, Map<String, String> filters, String sortParam,
+                                  BiFunction<Pageable, Map<String, String>, Page<Object>> pages) {
         List<Object> all = new ArrayList<>();
         Sort sort = parseSort(sortParam);
         int page = 0;
 
         while (true) {
             Pageable pageable = PageRequest.of(page, FETCH_BATCH_SIZE, sort);
-            Page<Object> batch = crudService.list(meta, pageable, new java.util.HashMap<>(filters));
+            Page<Object> batch = pages.apply(pageable, new java.util.HashMap<>(filters));
             all.addAll(batch.getContent());
 
             if (maxRows > 0 && all.size() >= maxRows) {

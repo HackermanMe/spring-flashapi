@@ -16,6 +16,7 @@ flashapi:
     enabled: true
     ttl-hours: 24
     cleanup-interval-hours: 6
+    max-body-size: 1048576   # octets ; au-delà, la requête avec clé est refusée (413)
 ```
 
 ---
@@ -81,6 +82,12 @@ Idempotency-Key: abc123
 ---
 
 ## Expiration
+
+Une clé est propre à l'utilisateur et au tenant qui l'envoient : un autre utilisateur ne reçoit jamais votre réponse.
+
+Tant que la première requête s'exécute, un doublon reçoit **409** (`IDEMPOTENCY_IN_PROGRESS`). Une requête en échec libère la clé.
+
+Seul un hash du corps de la requête est conservé ; la réponse est conservée telle quelle jusqu'à l'expiration. Les requêtes `multipart` et `form-urlencoded` ne sont pas concernées.
 
 Les clés expirent après `ttl-hours` (24h par défaut). Cleanup automatique toutes les 6h.
 

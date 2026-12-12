@@ -3,22 +3,23 @@ package io.github.hackermanme.flashapi.bulk;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
-import io.github.hackermanme.flashapi.service.GenericCrudService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 public final class BulkHandler {
 
     private static final Logger log = LoggerFactory.getLogger(BulkHandler.class);
 
-    private final GenericCrudService crudService;
     private final int maxItems;
     private volatile MetricsCollector metricsCollector;
 
-    public BulkHandler(GenericCrudService crudService, int maxItems) {
-        this.crudService = crudService;
+    // write operations are passed in, so bulk follows the same rules as single-item requests
+    public BulkHandler(int maxItems) {
         this.maxItems = maxItems;
     }
 
@@ -26,13 +27,14 @@ public final class BulkHandler {
         this.metricsCollector = metricsCollector;
     }
 
-    public BulkResponse bulkCreate(EntityMetadata meta, List<Map<String, Object>> items) {
+    public BulkResponse bulkCreate(EntityMetadata meta, List<Map<String, Object>> items,
+                                   Function<Map<String, Object>, Object> create) {
         validateSize(items);
         List<BulkResult> results = new ArrayList<>(items.size());
 
         for (int i = 0; i < items.size(); i++) {
             try {
-                Object created = crudService.create(meta, items.get(i));
+                Object created = create.apply(items.get(i));
                 results.add(BulkResult.success(i, "created", serialize(meta, created)));
             } catch (Exception e) {
                 results.add(BulkResult.failure(i, extractMessage(e)));
@@ -45,7 +47,8 @@ public final class BulkHandler {
         return BulkResponse.from(results);
     }
 
-    public BulkResponse bulkUpdate(EntityMetadata meta, List<Map<String, Object>> items) {
+    public BulkResponse bulkUpdate(EntityMetadata meta, List<Map<String, Object>> items,
+                                   BiFunction<Object, Map<String, Object>, Optional<Object>> update) {
         validateSize(items);
         List<BulkResult> results = new ArrayList<>(items.size());
         String identifierField = meta.hasCustomLookupField() ? meta.lookupFieldName() : meta.idFieldName();
@@ -62,7 +65,7 @@ public final class BulkHandler {
                 Map<String, Object> data = new HashMap<>(item);
                 data.remove(identifierField);
 
-                Optional<Object> updated = crudService.update(meta, id, data);
+                Optional<Object> updated = update.apply(id, data);
                 if (updated.isPresent()) {
                     results.add(BulkResult.success(i, "updated", serialize(meta, updated.get())));
                 } else {
@@ -79,7 +82,7 @@ public final class BulkHandler {
         return BulkResponse.from(results);
     }
 
-    public BulkResponse bulkDelete(EntityMetadata meta, List<Object> ids) {
+    public BulkResponse bulkDelete(EntityMetadata meta, List<Object> ids, Predicate<Object> delete) {
         validateSize(ids);
         List<BulkResult> results = new ArrayList<>(ids.size());
         String identifierField = meta.hasCustomLookupField() ? meta.lookupFieldName() : meta.idFieldName();
@@ -87,7 +90,7 @@ public final class BulkHandler {
         for (int i = 0; i < ids.size(); i++) {
             try {
                 Object id = coerceIdentifier(meta, ids.get(i));
-                boolean deleted = crudService.delete(meta, id);
+                boolean deleted = delete.test(id);
                 if (deleted) {
                     results.add(BulkResult.success(i, "deleted", Map.of(identifierField, id)));
                 } else {
