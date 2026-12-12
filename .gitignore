@@ -23,6 +23,9 @@ ROADMAP.md
 TODO.md
 NOTES.md
 docs/ecosystem-spec.md
+docs/http-spec-v1.md
+docs/ALIGNMENT_ROADMAP.md
+docs/JAVA_FIXES_AUDIT.md
 
 # Environment / secrets
 .env

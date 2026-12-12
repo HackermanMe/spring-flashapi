@@ -135,8 +135,7 @@ public class SecurityEvaluator {
             if (idField == null) {
                 return null;
             }
-            idField.setAccessible(true);
-            return idField.get(ownerValue);
+            return getIdViaGetter(ownerValue, idField);
         }
         return ownerValue;
     }
@@ -151,9 +150,8 @@ public class SecurityEvaluator {
             Field idField = findIdField(principal.getClass());
             if (idField != null) {
                 try {
-                    idField.setAccessible(true);
-                    return idField.get(principal);
-                } catch (IllegalAccessException ignored) {}
+                    return getIdViaGetter(principal, idField);
+                } catch (Exception ignored) {}
             }
         }
         return getCurrentPrincipalName();
@@ -203,6 +201,21 @@ public class SecurityEvaluator {
             }
         }
         return normalized != null ? normalized.toArray(String[]::new) : roles;
+    }
+
+    private static Object getIdViaGetter(Object entity, Field idField) throws IllegalAccessException {
+        String fieldName = idField.getName();
+        String getterName = "get" + Character.toUpperCase(fieldName.charAt(0)) + fieldName.substring(1);
+        try {
+            java.lang.reflect.Method getter = entity.getClass().getMethod(getterName);
+            return getter.invoke(entity);
+        } catch (NoSuchMethodException e) {
+            idField.setAccessible(true);
+            return idField.get(entity);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            idField.setAccessible(true);
+            return idField.get(entity);
+        }
     }
 
     private static Field findIdField(Class<?> clazz) {
