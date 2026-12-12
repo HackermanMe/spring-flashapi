@@ -24,6 +24,8 @@ public class FlashProperties {
     private Toggle cache = new Toggle();
     private Toggle rateLimit = new Toggle();
     private boolean endpointsOnly = false;
+    /** Header carrying the correlation id, empty to leave requests alone. */
+    private String correlationHeader = "X-Correlation-Id";
     private PermissionProperties permissions = new PermissionProperties();
     private ScopeProperties scope = new ScopeProperties();
     private RelationProperties relations = new RelationProperties();
@@ -65,6 +67,9 @@ public class FlashProperties {
     /** Only generate write endpoints backed by a {@code @FlashService} of the application. */
     public boolean isEndpointsOnly() { return endpointsOnly; }
     public void setEndpointsOnly(boolean endpointsOnly) { this.endpointsOnly = endpointsOnly; }
+    public String getCorrelationHeader() { return correlationHeader; }
+    public void setCorrelationHeader(String correlationHeader) { this.correlationHeader = correlationHeader; }
+
     public ImportProperties getImport() { return importing; }
     public BulkProperties getBulk() { return bulk; }
     public void setBulk(BulkProperties bulk) { this.bulk = bulk; }
@@ -235,6 +240,8 @@ public class FlashProperties {
         private List<String> urls = new ArrayList<>();
         private int maxRetries = 3;
         private int timeoutSeconds = 10;
+        /** Signs every request with HMAC-SHA256, in the X-FlashAPI-Signature header. */
+        private String secret;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -247,6 +254,9 @@ public class FlashProperties {
 
         public int getTimeoutSeconds() { return timeoutSeconds; }
         public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+
+        public String getSecret() { return secret; }
+        public void setSecret(String secret) { this.secret = secret; }
     }
 
     public static class DashboardProperties {

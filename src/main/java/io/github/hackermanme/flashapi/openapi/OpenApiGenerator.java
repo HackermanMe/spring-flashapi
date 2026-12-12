@@ -232,6 +232,7 @@ public final class OpenApiGenerator {
         props.put("detail", Map.of("type", "string", "description", "In the language of the request"));
         props.put("instance", Map.of("type", "string"));
         props.put("code", Map.of("type", "string", "enum", Arrays.stream(ErrorCode.values()).map(Enum::name).toList()));
+        props.put("correlationId", Map.of("type", "string"));
         props.put("details", Map.of("type", "array", "items", Map.of("type", "object", "properties",
                 Map.of("field", Map.of("type", "string"), "message", Map.of("type", "string")))));
         return Map.of("type", "object", "properties", props);

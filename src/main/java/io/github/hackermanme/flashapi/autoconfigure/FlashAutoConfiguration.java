@@ -1,5 +1,12 @@
 package io.github.hackermanme.flashapi.autoconfigure;
 
+import io.github.hackermanme.flashapi.observability.CorrelationFilter;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.core.Ordered;
+import org.springframework.util.StringUtils;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.annotation.EnableFlashApi;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
@@ -133,11 +140,23 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public WebhookDispatcher flashWebhookDispatcher() {
+    public WebhookDispatcher flashWebhookDispatcher(ObjectProvider<ObservationRegistry> observations) {
         return new WebhookDispatcher(
                 properties.getWebhook().getUrls(),
                 properties.getWebhook().getMaxRetries(),
-                properties.getWebhook().getTimeoutSeconds());
+                properties.getWebhook().getTimeoutSeconds(),
+                StringUtils.hasText(properties.getWebhook().getSecret()) ? properties.getWebhook().getSecret() : null,
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
+    }
+
+    @Bean
+    @ConditionalOnExpression("!'${flashapi.correlation-header:X-Correlation-Id}'.isBlank()")
+    public FilterRegistrationBean<CorrelationFilter> flashCorrelationFilter() {
+        var registration = new FilterRegistrationBean<>(new CorrelationFilter(properties.getCorrelationHeader()));
+        registration.addUrlPatterns(properties.getBasePath().replaceAll("/+$", "") + "/*");
+        // after tracing, which opens its span first, and before Spring Security, whose refusals carry the id too
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        return registration;
     }
 
     @Bean
@@ -329,7 +348,9 @@ public class FlashAutoConfiguration {
                     + properties.getTenant().getHeaderName() + "' header.");
         }
         RequestPartition partition = new RequestPartition(forgeable ? null : tenantResolver, scopeResolver(entities));
-        RequestGate gate = new RequestGate(partition, securityEvaluator, rateLimiter, multiTenant);
+        RequestGate gate = new RequestGate(partition, securityEvaluator, rateLimiter, multiTenant,
+                context.getBeanProvider(ObservationRegistry.class).getIfAvailable(() -> ObservationRegistry.NOOP),
+                context.getBean(ErrorMessages.class));
         FlashRouteRegistrar registrar = new FlashRouteRegistrar(
                 handlerMapping, crudService, serviceResolver, exportHandler, bulkHandler,
                 relationExpander, cacheManager, securityEvaluator, context.getBean(ImportHandler.class), gate,

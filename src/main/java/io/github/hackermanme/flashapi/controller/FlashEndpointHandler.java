@@ -38,7 +38,7 @@ public final class FlashEndpointHandler {
             @RequestParam(required = false) Map<String, String> params,
             @RequestBody(required = false) Map<String, Object> body) throws IOException {
 
-        return gate.pass(controller.getMetadata(), toCrudOperation(operation), request, response,
+        return gate.pass(controller.getMetadata(), toCrudOperation(operation), operation, request, response,
                 () -> answer(request, response, params, body));
     }
 

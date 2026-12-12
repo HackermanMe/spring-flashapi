@@ -29,7 +29,7 @@ public final class FlashBulkEndpointHandler {
             HttpServletResponse response,
             @RequestBody(required = false) Object body) throws IOException {
 
-        return gate.pass(controller.getMetadata(), toCrudOperation(operation), request, response, () -> {
+        return gate.pass(controller.getMetadata(), toCrudOperation(operation), operation, request, response, () -> {
             if ("bulkCreate".equals(operation) && body instanceof java.util.List<?> items) {
                 featureGuardHandler.checkLimit(controller.getMetadata(), request, items.size());
             }

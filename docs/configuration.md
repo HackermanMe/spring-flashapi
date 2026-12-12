@@ -77,6 +77,7 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.base-path` | String | `/api` | URL prefix for all generated endpoints |
 | `flashapi.default-page-size` | int | `20` | Default number of items per page |
 | `flashapi.max-page-size` | int | `100` | Maximum allowed page size (caps the `?size=` param) |
+| `flashapi.correlation-header` | String | `X-Correlation-Id` | Header carrying the correlation id, empty to switch it off (see observability.md) |
 | `flashapi.websocket.allowed-origins` | List | empty | Origins allowed to open the WebSocket (empty: same origin only) |
 | `flashapi.health.enabled` | boolean | `false` | Expose `/health` (liveness) and `/ready` (readiness, checks the database) |
 | `flashapi.tenant.trust-header` | boolean | `false` | Accept the tenant sent in the header by clients (see multi-tenancy.md) |
@@ -167,6 +168,7 @@ Soft delete has no global switch on purpose: turning it off would bring deleted 
 | `flashapi.webhook.urls` | List<String> | `[]` | URLs to POST webhook events to |
 | `flashapi.webhook.max-retries` | int | `3` | Max retry attempts per delivery |
 | `flashapi.webhook.timeout-seconds` | int | `10` | HTTP timeout per attempt in seconds |
+| `flashapi.webhook.secret` | String | | Signs every request with HMAC-SHA256 (see webhooks.md) |
 
 ### OpenAPI
 
