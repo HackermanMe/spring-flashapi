@@ -266,6 +266,7 @@ public class GenericCrudService {
         Map<String, Object> mutableUpdateData = new HashMap<>(data);
         stripCurrentUserField(meta, mutableUpdateData);
         if (meta.isMultiTenant()) mutableUpdateData.remove(meta.tenantField());
+        tenantHandler.checkScopeChange(meta, mutableUpdateData);
         boolean counted = counterRegistry != null && counterRegistry.hasCountersFor(meta.entityClass());
         var countedTargets = counted ? counterRegistry.targetsOf(meta.entityClass(), instance) : null;
         applyFields(instance, meta.updatableFields(), mutableUpdateData, meta);
@@ -429,6 +430,8 @@ public class GenericCrudService {
                             predicates.add(TenantContext.get() == null ? cb.disjunction()
                                     : cb.equal(join.get(target.tenantField()), TenantContext.get()));
                         }
+                        Predicate scope = target == null ? null : tenantHandler.scopePredicate(cb, join, target);
+                        if (scope != null) predicates.add(scope);
                     }
 
                     // Build predicate on joined entity
@@ -558,11 +561,11 @@ public class GenericCrudService {
 
     private void requireSameTenant(Class<?> targetClass, Object id) {
         EntityMetadata target = entities.get(targetClass);
-        if (target == null || !target.isMultiTenant()) return;
+        if (target == null || !target.isPartitioned()) return;
         // outside an HTTP request (jobs, scripts) there is no tenant to enforce
         if (TenantContext.get() == null && getCurrentRequest() == null) return;
         Object entity = entityManager.find(target.resolvedEntityClass(), id);
-        if (TenantContext.get() == null || entity == null
+        if (target.isMultiTenant() && TenantContext.get() == null || entity == null
                 || !tenantHandler.belongsToCurrentTenant(target, entity)) {
             throw new IllegalArgumentException(target.entityName() + " not found: " + id);
         }

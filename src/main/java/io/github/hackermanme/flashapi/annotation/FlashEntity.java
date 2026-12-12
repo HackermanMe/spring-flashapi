@@ -89,6 +89,12 @@ public @interface FlashEntity {
     /** Field name for multi-tenant isolation. Replaces @FlashMultiTenant. Empty = disabled. */
     String tenantField() default "";
 
+    /**
+     * Field partitioning records below the tenant (branch, site, region...). Users only see
+     * and write the values allowed by the {@code ScopeResolver}. Empty = disabled.
+     */
+    String scopeField() default "";
+
     /** Enable webhook notifications on write operations. Replaces @FlashWebhook. */
     boolean webhook() default false;
 

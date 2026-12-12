@@ -13,6 +13,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
+import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 
 import java.io.IOException;
@@ -32,6 +33,7 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
 
     /** Session attribute holding the tenant resolved during the handshake. */
     static final String TENANT_ATTRIBUTE = "flashapi.tenant";
+    static final String SCOPES_ATTRIBUTE = "flashapi.scopes";
 
     private final Map<String, Set<WebSocketSession>> subscriptions = new ConcurrentHashMap<>();
     private volatile Map<String, EntityMetadata> entities = Map.of();
@@ -101,26 +103,32 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
 
         EntityMetadata meta = entities.get(entity);
         String tenant = TenantContext.get();
-        sendToAll(globalSubs, textMessage, meta, tenant);
-        sendToAll(entitySubs, textMessage, meta, tenant);
+        Object scope = meta != null && meta.isScoped() && data != null ? data.get(meta.scopeField()) : null;
+        sendToAll(globalSubs, textMessage, meta, tenant, scope);
+        sendToAll(entitySubs, textMessage, meta, tenant, scope);
     }
 
     /** Same rules as the REST API: tenant isolation first, then read permission. */
-    private boolean mayReceive(WebSocketSession session, EntityMetadata meta, String tenant) {
+    private boolean mayReceive(WebSocketSession session, EntityMetadata meta, String tenant, Object scope) {
         if (meta == null) return true; // custom event, not tied to a FlashAPI entity
         if (meta.isMultiTenant()
                 && (tenant == null || !tenant.equals(session.getAttributes().get(TENANT_ATTRIBUTE)))) {
+            return false;
+        }
+        // a hidden scope field is absent from the event: then only unrestricted users receive it
+        if (meta.isScoped() && !(session.getAttributes().get(SCOPES_ATTRIBUTE) instanceof Scopes scopes
+                && scopes.allows(scope))) {
             return false;
         }
         return securityEvaluator.canRead(meta, session.getPrincipal());
     }
 
     private void sendToAll(Set<WebSocketSession> sessions, TextMessage message,
-                           EntityMetadata meta, String tenant) {
+                           EntityMetadata meta, String tenant, Object scope) {
         if (sessions == null) return;
         for (WebSocketSession session : sessions) {
             if (session.isOpen()) {
-                if (!mayReceive(session, meta, tenant)) continue;
+                if (!mayReceive(session, meta, tenant, scope)) continue;
                 try {
                     session.sendMessage(message);
                 } catch (IOException e) {

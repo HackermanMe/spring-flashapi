@@ -5,6 +5,8 @@ import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
+import io.github.hackermanme.flashapi.tenant.ScopeContext;
+import io.github.hackermanme.flashapi.tenant.ScopeResolver;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,6 +36,12 @@ public final class FlashBulkEndpointHandler {
         this.featureGuardHandler = featureGuardHandler;
     }
 
+    private ScopeResolver scopeResolver;
+
+    void setScopeResolver(ScopeResolver scopeResolver) {
+        this.scopeResolver = scopeResolver;
+    }
+
     public ResponseEntity<?> handle(
             HttpServletRequest request,
             @RequestBody(required = false) Object body) {
@@ -49,6 +57,10 @@ public final class FlashBulkEndpointHandler {
         }
 
         try {
+            if (scopeResolver != null) {
+                ScopeContext.set(scopeResolver.resolve(request));
+            }
+
             if (securityEvaluator != null) {
                 CrudOperation crudOp = toCrudOperation(operation);
                 if (crudOp != null) {
@@ -85,6 +97,7 @@ public final class FlashBulkEndpointHandler {
             };
         } finally {
             TenantContext.clear();
+            ScopeContext.clear();
         }
     }
 

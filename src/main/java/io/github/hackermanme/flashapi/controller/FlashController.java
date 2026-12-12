@@ -12,6 +12,8 @@ import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
+import io.github.hackermanme.flashapi.tenant.ScopeContext;
+import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.service.FlashCrudOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
@@ -133,7 +135,10 @@ public final class FlashController {
     private String cacheKey(String suffix) {
         // relation filters can reach tenant data even from an entity that has no tenant itself
         String tenant = TenantContext.get();
-        return tenant != null ? tenant + "|" + suffix : suffix;
+        String key = tenant != null ? tenant + "|" + suffix : suffix;
+        Scopes scopes = ScopeContext.get();
+        if (scopes == null) return key;
+        return (scopes.unrestricted() ? "*" : new TreeSet<>(scopes.values()).toString()) + "|" + key;
     }
 
     @SuppressWarnings("unchecked")
@@ -252,7 +257,7 @@ public final class FlashController {
         if (!metadata.softDelete()) {
             return ResponseEntity.badRequest().build();
         }
-        if (metadata.isMultiTenant() && crudService.findIncludingDeleted(metadata, id).isEmpty()) {
+        if (metadata.isPartitioned() && crudService.findIncludingDeleted(metadata, id).isEmpty()) {
             return notFound();
         }
         ResponseEntity<Map<String, Object>> denied =
@@ -274,7 +279,7 @@ public final class FlashController {
         }
         Optional<Object> entity = crudService.findIncludingDeleted(metadata, id);
         // a purged record can no longer be checked against a tenant, and audit rows hold primary keys
-        if (entity.isEmpty() && (metadata.isMultiTenant() || metadata.hasCustomLookupField())) {
+        if (entity.isEmpty() && (metadata.isPartitioned() || metadata.hasCustomLookupField())) {
             return notFound();
         }
         Object key = entity.map(e -> crudService.extractPrimaryKey(metadata, e)).orElse(id);

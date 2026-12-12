@@ -31,7 +31,9 @@ import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.service.ServiceResolver;
 import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
+import io.github.hackermanme.flashapi.tenant.ClaimScopeResolver;
 import io.github.hackermanme.flashapi.tenant.HeaderTenantResolver;
+import io.github.hackermanme.flashapi.tenant.ScopeResolver;
 import io.github.hackermanme.flashapi.tenant.IssuerTenantResolver;
 import io.github.hackermanme.flashapi.tenant.JwtClaimTenantResolver;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
@@ -107,6 +109,14 @@ public class FlashAutoConfiguration {
             case JWT_CLAIM -> new JwtClaimTenantResolver(tenant.getClaim());
             case ISSUER -> new IssuerTenantResolver(tenant.getIssuerPattern());
         };
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnClass(
+            name = "org.springframework.security.oauth2.core.ClaimAccessor")
+    public ScopeResolver flashScopeResolver() {
+        return new ClaimScopeResolver(properties.getScope().getClaim());
     }
 
     @Bean
@@ -279,6 +289,14 @@ public class FlashAutoConfiguration {
                 relationExpander, cacheManager, rateLimiter, securityEvaluator, tenantResolver,
                 featureGuardHandler, properties.getBasePath(),
                 properties.getDefaultPageSize(), properties.getMaxPageSize());
+        if (entities.stream().anyMatch(EntityMetadata::isScoped)) {
+            ScopeResolver scopeResolver = context.getBeanProvider(ScopeResolver.class).getIfAvailable();
+            if (scopeResolver == null) {
+                throw new IllegalStateException("FlashAPI: entities declare a scopeField but there is no "
+                        + "ScopeResolver. Declare one, or add spring-security-oauth2-core to read token claims.");
+            }
+            registrar.setScopeResolver(scopeResolver);
+        }
         registrar.registerAll(entities);
 
         log.info("FlashAPI: {} entities registered, endpoints available at {}/",

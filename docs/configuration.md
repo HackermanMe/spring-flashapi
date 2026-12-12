@@ -83,6 +83,7 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.tenant.source` | enum | `header` | `header`, `jwt-claim` or `issuer` (see multi-tenancy.md) |
 | `flashapi.tenant.claim` | String | `tenant_id` | Claim read by `jwt-claim` |
 | `flashapi.tenant.issuer-pattern` | String | | Regex with a `tenant` group, for `issuer` |
+| `flashapi.scope.claim` | String | `data_scopes` | Token claim listing the allowed `scopeField` values |
 | `flashapi.permissions.cache-seconds` | int | `30` | How long a `PermissionResolver` answer is reused (see security.md) |
 
 ### Audit
