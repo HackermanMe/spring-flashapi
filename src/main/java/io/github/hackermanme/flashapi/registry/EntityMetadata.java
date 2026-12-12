@@ -49,7 +49,10 @@ public record EntityMetadata(
         Class<?> currentUserTargetIdType,
         boolean webhookEnabled,
         String[] webhookEvents,
-        long maxRecords
+        long maxRecords,
+        boolean exportEnabled,
+        boolean bulkEnabled,
+        boolean websocketEnabled
 ) {
     public boolean isOperationAllowed(CrudOperation op) {
         return allowedOperations.contains(op);
@@ -61,6 +64,11 @@ public record EntityMetadata(
 
     public boolean isMultiTenant() {
         return tenantField != null;
+    }
+
+    /** Restoring is a write: pointless, and unwanted, on an entity without any. */
+    public boolean isRestorable() {
+        return softDelete && (isOperationAllowed(CrudOperation.UPDATE) || isOperationAllowed(CrudOperation.DELETE));
     }
 
     public boolean isScoped() {

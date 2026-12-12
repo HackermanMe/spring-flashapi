@@ -21,35 +21,39 @@ public final class ServiceResolver {
     private static final Logger log = LoggerFactory.getLogger(ServiceResolver.class);
 
     private final ApplicationContext context;
-    private final Map<Class<?>, FlashCrudOperations<?, ?>> resolved = new HashMap<>();
+    private final Map<Class<?>, FlashWriteOperations<?, ?>> resolved = new HashMap<>();
 
     public ServiceResolver(ApplicationContext context) {
         this.context = context;
     }
 
+    public FlashWriteOperations<Object, Object> resolve(EntityMetadata meta) {
+        return resolve(meta.entityClass());
+    }
+
     @SuppressWarnings("unchecked")
-    public FlashCrudOperations<Object, Object> resolve(EntityMetadata meta) {
-        FlashCrudOperations<?, ?> cached = resolved.get(meta.entityClass());
+    public FlashWriteOperations<Object, Object> resolve(Class<?> entityClass) {
+        FlashWriteOperations<?, ?> cached = resolved.get(entityClass);
         if (cached != null) {
-            return (FlashCrudOperations<Object, Object>) cached;
+            return (FlashWriteOperations<Object, Object>) cached;
         }
 
-        FlashCrudOperations<?, ?> service = findByAnnotation(meta.entityClass());
+        FlashWriteOperations<?, ?> service = findByAnnotation(entityClass);
         if (service == null) {
-            service = findByConvention(meta.entityName());
+            service = findByConvention(entityClass.getSimpleName());
         }
 
         if (service != null) {
-            resolved.put(meta.entityClass(), service);
-            log.info("FlashAPI: custom service found for {} → {}", meta.entityName(),
+            resolved.put(entityClass, service);
+            log.info("FlashAPI: custom service found for {} → {}", entityClass.getSimpleName(),
                     service.getClass().getSimpleName());
-            return (FlashCrudOperations<Object, Object>) service;
+            return (FlashWriteOperations<Object, Object>) service;
         }
 
         return null;
     }
 
-    private FlashCrudOperations<?, ?> findByAnnotation(Class<?> entityClass) {
+    private FlashWriteOperations<?, ?> findByAnnotation(Class<?> entityClass) {
         Map<String, Object> beans = context.getBeansWithAnnotation(FlashService.class);
         for (Object bean : beans.values()) {
             FlashService ann = bean.getClass().getAnnotation(FlashService.class);
@@ -59,18 +63,18 @@ public final class ServiceResolver {
                     ann = superclass.getAnnotation(FlashService.class);
                 }
             }
-            if (ann != null && ann.value().getName().equals(entityClass.getName()) && bean instanceof FlashCrudOperations<?, ?> ops) {
+            if (ann != null && ann.value().getName().equals(entityClass.getName()) && bean instanceof FlashWriteOperations<?, ?> ops) {
                 return ops;
             }
         }
         return null;
     }
 
-    private FlashCrudOperations<?, ?> findByConvention(String entityName) {
+    private FlashWriteOperations<?, ?> findByConvention(String entityName) {
         String beanName = Character.toLowerCase(entityName.charAt(0)) + entityName.substring(1) + "Service";
         if (context.containsBean(beanName)) {
             Object bean = context.getBean(beanName);
-            if (bean instanceof FlashCrudOperations<?, ?> ops) {
+            if (bean instanceof FlashWriteOperations<?, ?> ops) {
                 return ops;
             }
         }

@@ -229,14 +229,14 @@ public final class OpenApiGenerator {
                     || meta.isOperationAllowed(CrudOperation.DELETE)) {
                 paths.put(itemPath, buildItemOperations(meta));
             }
-            if (meta.isOperationAllowed(CrudOperation.LIST)) {
+            if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST)) {
                 paths.put(collectionPath + "/export", buildExportOperation(meta));
             }
-            if (meta.isOperationAllowed(CrudOperation.CREATE) || meta.isOperationAllowed(CrudOperation.UPDATE)
-                    || meta.isOperationAllowed(CrudOperation.DELETE)) {
+            if (meta.bulkEnabled() && (meta.isOperationAllowed(CrudOperation.CREATE)
+                    || meta.isOperationAllowed(CrudOperation.UPDATE) || meta.isOperationAllowed(CrudOperation.DELETE))) {
                 paths.put(collectionPath + "/bulk", buildBulkOperations(meta));
             }
-            if (meta.softDelete()) {
+            if (meta.isRestorable()) {
                 paths.put(itemPath + "/restore", buildRestoreOperation(meta));
             }
             if (meta.auditEnabled()) {

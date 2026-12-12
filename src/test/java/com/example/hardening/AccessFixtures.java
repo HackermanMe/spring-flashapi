@@ -1,5 +1,6 @@
 package com.example.hardening;
 
+import io.github.hackermanme.flashapi.annotation.FlashAudit;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import jakarta.persistence.Entity;
@@ -54,6 +55,34 @@ final class AccessFixtures {
         private String text;
         @ManyToOne(fetch = FetchType.LAZY)
         private Visit visit;
+    }
+
+    /** Everything optional turned off; rate limited to prove the global switch. */
+    @Entity(name = "Discreet")
+    @FlashEntity(export = false, bulk = false, websocket = false, rateLimit = true, rateLimitRequests = 2)
+    @FlashAudit(enabled = false)
+    public static class Discreet {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String name;
+    }
+
+    @Entity(name = "Archive")
+    @FlashEntity(readonly = true, softDelete = true)
+    public static class Archive {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private Instant deletedAt;
+    }
+
+    /** Written by an application service in ExtensionPointsTest. */
+    @Entity(name = "Shipment")
+    @FlashEntity(tenantField = "tenantId")
+    public static class Shipment {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        Long id;
+        String label;
+        String tenantId;
     }
 
     /** One permission per operation. */

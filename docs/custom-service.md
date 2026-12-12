@@ -148,6 +148,61 @@ public class OrderService implements FlashCrudOperations<Order, Long> {
 
 ---
 
+## Replacing the writes only
+
+Most of the time only the writes carry business rules. Implement `FlashWriteOperations` and keep generated lists, filters, pagination and exports:
+
+```java
+@FlashService(Order.class)
+@Transactional
+public class OrderWrites implements FlashWriteOperations<Order, Long> {
+    public Order create(Map<String, Object> data) { ... }
+    public Optional<Order> update(Long id, Map<String, Object> data) { ... }
+    public boolean delete(Long id) { ... }
+}
+```
+
+FlashAPI keeps these writes inside the caller's tenant and data scope: the tenant is already in `data`, and `update` and `delete` are only called for records the caller can see. Hooks, audit entries, counters, webhooks and events are not triggered: those belong to the built-in service.
+
+### Endpoints-only mode
+
+```yaml
+flashapi:
+  endpoints-only: true
+```
+
+Entities without a service of yours become read-only, so no write ever happens without your code. Nothing else changes.
+
+---
+
+## Replacing other parts
+
+Every default is declared with `@ConditionalOnMissingBean`: your own `@Bean` of the same type wins.
+
+| Bean | Replace it to |
+|------|---------------|
+| `TenantResolver` | Find the tenant elsewhere (subdomain, database) |
+| `ScopeResolver` | Find the allowed data scopes elsewhere |
+| `PermissionResolver` | Read roles and permissions from a directory (none by default) |
+| `FlashPrincipalResolver` | Identify the current user for ownership (none by default) |
+| `PlanLimitResolver` | Compute `maxRecords` per plan (none by default) |
+| `SecurityEvaluator` | Change how `@FlashSecured` is evaluated (extend `SpringSecurityEvaluator`) |
+| `AuditService` | Store audit entries differently (extend it) |
+| `FlashExceptionHandler` | Change error responses (extend it) |
+| `GenericCrudService`, `SoftDeleteHandler`, `HookRegistry`, `FeatureGuardHandler` | Change the built-in behaviour (extend it) |
+| `WebhookDispatcher`, `BulkHandler`, `ExportHandler`, `FlashRateLimiter`, `FlashCacheManager`, `RelationExpander`, `TenantHandler` | Build it with other arguments (these classes are final) |
+
+```java
+@Bean
+TenantResolver tenants() {
+    return request -> request.getServerName().split("\\.")[0];
+}
+```
+
+Two beans of the same type stop the application at startup rather than being ignored.
+
+---
+
 ## What You Control vs. What FlashAPI Handles
 
 | Responsibility | Custom Service (you) | FlashAPI |
