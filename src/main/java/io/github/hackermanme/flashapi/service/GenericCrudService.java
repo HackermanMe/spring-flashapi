@@ -3,6 +3,7 @@ package io.github.hackermanme.flashapi.service;
 import io.github.hackermanme.flashapi.audit.AuditService;
 import io.github.hackermanme.flashapi.counter.CounterRegistry;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
+import io.github.hackermanme.flashapi.export.RowSource;
 import io.github.hackermanme.flashapi.hooks.*;
 import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
@@ -22,14 +23,17 @@ import org.springframework.data.annotation.LastModifiedBy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.*;
+import java.util.stream.Stream;
 
 /**
  * Generic CRUD service using JPA Criteria API.
@@ -39,6 +43,7 @@ import java.util.*;
 public class GenericCrudService {
 
     private static final Logger log = LoggerFactory.getLogger(GenericCrudService.class);
+    private static final int READ_BATCH_SIZE = 500;
 
     private final EntityManager entityManager;
     private final AuditService auditService;
@@ -144,41 +149,83 @@ public class GenericCrudService {
 
     @Transactional(readOnly = true)
     public Page<Object> list(EntityMetadata meta, Pageable pageable, Map<String, String> filters) {
-        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
-        boolean showDeleted = "true".equalsIgnoreCase(filters.remove("deleted"));
-        String searchTerm = filters.remove("search");
-
-        // Count
-        CriteriaQuery<Long> countQuery = cb.createQuery(Long.class);
-        Root<?> countRoot = countQuery.from(meta.resolvedEntityClass());
-        countQuery.select(cb.count(countRoot));
-        List<Predicate> countPreds = buildPredicates(cb, countRoot, meta, filters, showDeleted, searchTerm);
-        if (!countPreds.isEmpty()) countQuery.where(countPreds.toArray(Predicate[]::new));
-        long total = entityManager.createQuery(countQuery).getSingleResult();
-
-        // Data
-        CriteriaQuery<Object> dataQuery = cb.createQuery(Object.class);
-        Root<?> root = dataQuery.from(meta.resolvedEntityClass());
-        dataQuery.select(root);
-        List<Predicate> preds = buildPredicates(cb, root, meta, filters, showDeleted, searchTerm);
-        if (!preds.isEmpty()) dataQuery.where(preds.toArray(Predicate[]::new));
-
-        if (pageable.getSort().isSorted()) {
-            List<Order> orders = new ArrayList<>();
-            pageable.getSort().forEach(o -> {
-                requireSortable(meta, o.getProperty());
-                Path<?> p = root.get(o.getProperty());
-                orders.add(o.isAscending() ? cb.asc(p) : cb.desc(p));
-            });
-            dataQuery.orderBy(orders);
-        }
-
-        TypedQuery<Object> typed = entityManager.createQuery(dataQuery);
+        long total = count(meta, filters);
+        TypedQuery<Object> typed = rowsQuery(meta, filters, pageable.getSort());
         typed.setFirstResult((int) pageable.getOffset());
         typed.setMaxResults(pageable.getPageSize());
 
-        recordMetric(meta.entityName(), searchTerm != null ? "SEARCH" : "READ");
+        recordMetric(meta.entityName(), filters.containsKey("search") ? "SEARCH" : "READ");
         return new PageImpl<>(typed.getResultList(), pageable, total);
+    }
+
+    @Transactional(readOnly = true)
+    public long count(EntityMetadata meta, Map<String, String> filters) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Long> query = cb.createQuery(Long.class);
+        Root<?> root = query.from(meta.resolvedEntityClass());
+        query.select(cb.count(root));
+        restrict(cb, query, root, meta, filters);
+        return entityManager.createQuery(query).getSingleResult();
+    }
+
+    /** Gives every matching row to the reader, without ever holding more than a batch of them. */
+    @Transactional(readOnly = true)
+    public void readRows(EntityMetadata meta, Map<String, String> filters, Sort sort,
+                         RowSource.Reader<Object> reader) throws IOException {
+        TypedQuery<Object> query = rowsQuery(meta, filters, sort)
+                .setHint("org.hibernate.fetchSize", READ_BATCH_SIZE)
+                .setHint("org.hibernate.readOnly", true);
+        try (Stream<Object> stream = query.getResultStream()) {
+            Iterator<Object> rows = stream.iterator();
+            reader.accept(new Iterator<>() {
+                private int read;
+
+                @Override
+                public boolean hasNext() {
+                    // the previous rows are written: forget them
+                    if (read == READ_BATCH_SIZE) {
+                        entityManager.clear();
+                        read = 0;
+                    }
+                    return rows.hasNext();
+                }
+
+                @Override
+                public Object next() {
+                    read++;
+                    return rows.next();
+                }
+            });
+        }
+        recordMetric(meta.entityName(), "READ");
+    }
+
+    private TypedQuery<Object> rowsQuery(EntityMetadata meta, Map<String, String> filters, Sort sort) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Object> query = cb.createQuery(Object.class);
+        Root<?> root = query.from(meta.resolvedEntityClass());
+        query.select(root);
+        restrict(cb, query, root, meta, filters);
+
+        List<Order> orders = new ArrayList<>();
+        sort.forEach(o -> {
+            requireSortable(meta, o.getProperty());
+            Path<?> p = root.get(o.getProperty());
+            orders.add(o.isAscending() ? cb.asc(p) : cb.desc(p));
+        });
+        // without a unique last key, a row can show up on two pages and another one on none
+        orders.add(cb.asc(root.get(meta.primaryKeyField().name())));
+        query.orderBy(orders);
+        return entityManager.createQuery(query);
+    }
+
+    private void restrict(CriteriaBuilder cb, CriteriaQuery<?> query, Root<?> root, EntityMetadata meta,
+                          Map<String, String> filters) {
+        Map<String, String> fieldFilters = new HashMap<>(filters);
+        boolean showDeleted = "true".equalsIgnoreCase(fieldFilters.remove("deleted"));
+        String searchTerm = fieldFilters.remove("search");
+        List<Predicate> predicates = buildPredicates(cb, root, meta, fieldFilters, showDeleted, searchTerm);
+        if (!predicates.isEmpty()) query.where(predicates.toArray(Predicate[]::new));
     }
 
     @Transactional(readOnly = true)
@@ -509,14 +556,19 @@ public class GenericCrudService {
         if (type == String.class) return value;
         if (type == Long.class || type == long.class) return Long.parseLong(value);
         if (type == Integer.class || type == int.class) return Integer.parseInt(value);
+        if (type == Short.class || type == short.class) return Short.parseShort(value);
         if (type == Double.class || type == double.class) return Double.parseDouble(value);
         if (type == Float.class || type == float.class) return Float.parseFloat(value);
         if (type == Boolean.class || type == boolean.class) return Boolean.parseBoolean(value);
         if (type == java.util.UUID.class) return java.util.UUID.fromString(value);
         if (type == java.time.LocalDate.class) return java.time.LocalDate.parse(value);
         if (type == java.time.LocalDateTime.class) return java.time.LocalDateTime.parse(value);
+        if (type == java.time.LocalTime.class) return java.time.LocalTime.parse(value);
+        if (type == java.time.OffsetDateTime.class) return java.time.OffsetDateTime.parse(value);
+        if (type == java.time.ZonedDateTime.class) return java.time.ZonedDateTime.parse(value);
         if (type == java.time.Instant.class) return java.time.Instant.parse(value);
         if (type == java.math.BigDecimal.class) return new java.math.BigDecimal(value);
+        if (type == java.math.BigInteger.class) return new java.math.BigInteger(value);
         if (type.isEnum()) return Enum.valueOf((Class<Enum>) type, value);
         return value;
     }

@@ -27,13 +27,66 @@ void onExport(FlashDataExportedEvent event) {
 }
 ```
 
+The event is published once the file is sent. `complete()` is `false` when the export stopped halfway, and `rowCount()` is then the number of rows already read.
+
+## Exports that are not one entity
+
+A trial balance, a ledger, a join: declare an `ExportDataset` bean and it is served at `GET /api/exports/{id}?format=csv|xlsx|pdf`.
+
+```java
+@Bean
+ExportDataset<BalanceLine> balance(LedgerRepository ledger) {
+    return new ExportDataset<>() {
+        public String id() { return "balance"; }
+        public String title() { return "Trial balance"; }
+        public String permission() { return "ACCOUNTANT"; } // or "authenticated", "permitAll"
+        public Set<String> filters() { return Set.of("period"); } // any other parameter is refused
+        public List<ExportColumn<BalanceLine>> columns() {
+            return List.of(
+                ExportColumn.code("account", BalanceLine::account),   // keeps leading zeros
+                ExportColumn.text("label", BalanceLine::label),
+                ExportColumn.<BalanceLine>amount("debit", BalanceLine::debit).withTotal());
+        }
+        public long count(Map<String, String> f) { return ledger.countLines(TenantContext.get(), f.get("period")); }
+        public Stream<BalanceLine> rows(Map<String, String> f) {
+            return ledger.streamLines(TenantContext.get(), f.get("period"));
+        }
+        public boolean emphasized(BalanceLine line) { return line.subtotal(); } // bold in XLSX and PDF
+    };
+}
+```
+
+FlashAPI cannot filter these rows itself: restrict them to `TenantContext.get()` and `ScopeContext.get()` in your query. When at least one entity is multi-tenant, a request without a tenant is refused with 400.
+
+Column totals appear in XLSX and PDF files, not in CSV files, which stay plain data.
+
+## Company identity and languages
+
+A `BrandingProvider` bean puts the logo, legal name, signatories and footer of the current tenant on PDF documents:
+
+```java
+@Bean
+BrandingProvider branding(CompanyRepository companies) {
+    return (tenantId, locale) -> companies.findById(tenantId)
+            .map(c -> new Branding(c.logo(), c.legalName(), List.of(c.address(), c.taxNumber()),
+                    List.of("Accountant", "Manager"), "Internal document"))
+            .orElse(null); // no identity
+}
+```
+
+PDF texts, dates and amounts follow the request's locale (`Accept-Language` by default). English and French are built in. For another language, or other words, define these keys in your own `messages*.properties`: `flashapi.export.{generated,filters,empty,total,page,yes,no}`, and `flashapi.{entity or dataset id}.{column}` for column labels (`flashapi.Product.price=Prix`).
+
+Labels are used in PDF files and in datasets. CSV and XLSX exports of entities keep the Java field names as headers, so that programs can read them.
+
+The standard PDF fonts only cover Western European characters. For other scripts, use a custom template with an embedded font.
+
 ## Quick decision guide
 
 | Format | Best for | Size limit | Dependencies |
 |--------|----------|------------|--------------|
 | **CSV** | Data pipelines, large datasets, inter-system exchange | Unlimited (streamed) | None |
 | **XLSX** | Business users, typed data (numbers/dates), Excel power users | ~1M rows (Excel limit) | Apache POI |
-| **PDF** | Reports, printable documents, branded exports | Use `max-rows`; all data held in memory | JasperReports |
+| **PDF** | Reports, printable documents, branded exports | Pages swapped to disk; slower than the others | JasperReports |
 
 **Rules of thumb:**
 
@@ -62,7 +115,7 @@ curl -o filtered.csv "http://localhost:8080/api/orders/export?format=csv&status.
 # Export with IN filter (multiple values)
 curl -o categories.xlsx "http://localhost:8080/api/products/export?format=xlsx&category.in=ELECTRONICS,BOOKS,TOYS"
 
-# Export including soft-deleted records
+# Export the soft-deleted records
 curl -o all.csv "http://localhost:8080/api/products/export?format=csv&deleted=true"
 
 # Export with contains filter (partial text match)
@@ -102,20 +155,20 @@ curl -w "\n%{http_code}" -o export.csv "http://localhost:8080/api/products/expor
 <dependency>
     <groupId>org.apache.poi</groupId>
     <artifactId>poi-ooxml</artifactId>
-    <version>5.2.5</version>
+    <version>5.5.1</version>
 </dependency>
 ```
 
 #### Gradle (Kotlin DSL)
 
 ```kotlin
-implementation("org.apache.poi:poi-ooxml:5.2.5")
+implementation("org.apache.poi:poi-ooxml:5.5.1")
 ```
 
 #### Gradle (Groovy DSL)
 
 ```groovy
-implementation 'org.apache.poi:poi-ooxml:5.2.5'
+implementation 'org.apache.poi:poi-ooxml:5.5.1'
 ```
 
 ### PDF
@@ -164,14 +217,15 @@ The file name must match the entity path (the same value used in URLs). If your 
 
 ### How data is passed to the template
 
-FlashAPI feeds your template with a **`JRBeanCollectionDataSource`** containing `Map<String, Object>` entries. Each map has the visible fields of the entity as keys.
+FlashAPI feeds your template one row at a time. Declare a `<field>` for each visible field of the entity you need, with its Java name and type. For a dataset, name the template after its id and the fields after its columns.
 
 Available **parameters**:
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `ENTITY_NAME` | `String` | Entity name (e.g., `"Product"`) |
-| `RECORD_COUNT` | `Integer` | Total number of records in the export |
+| `RECORD_COUNT` | `Integer` | Number of records matching the filters |
+| `BRANDING` | `Branding` | Identity given by your `BrandingProvider`, empty without one |
 
 ### Template discovery
 
@@ -194,8 +248,8 @@ GET /api/products/export?format=csv&name.contains=phone&price.gte=100&sort=price
 The export respects:
 
 - All filter operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `contains`, `startswith`, `endswith`, `isnull`, `in`
-- Sorting: `sort=field,direction` (supports multiple: `sort=price,desc&sort=name,asc`)
-- Soft delete visibility: `deleted=true` to include soft-deleted records
+- Sorting: `sort=field,direction` (one field)
+- Soft delete visibility: `deleted=true` to export the soft-deleted records
 
 Pagination parameters (`page`, `size`) are **ignored** — export always returns all matching records.
 
@@ -292,10 +346,10 @@ flashapi.export.reports-path=reports/jasper
 |--------|--------------|-------|
 | CSV | O(1) — streamed | No practical size limit |
 | XLSX | O(1) — 100-row window via `SXSSFWorkbook` | POI streaming API handles large files |
-| PDF | O(n) — full dataset in memory | Use `max-rows` or filters for large datasets |
+| PDF | 20 pages in memory, the others in a temporary file | Layout takes time: prefer CSV or XLSX for large datasets |
 
-- **Batched fetching:** Data is fetched in batches of 500 rows internally to avoid loading the entire result set in a single query.
-- **Connection handling:** The database connection is released between batches; exports do not hold a connection for the entire duration.
+- **Cursor:** Rows are read through one database cursor, 500 at a time, and forgotten once written. MySQL only does this with `useCursorFetch=true` in the JDBC URL; without it the driver loads the whole result.
+- **Connection handling:** The export holds a database connection until the client has received the file. Size your connection pool for the exports you expect at the same time.
 - **Timeout:** Exports follow your standard Spring MVC timeout settings. For very large exports, consider increasing `spring.mvc.async.request-timeout`.
 
 ---
@@ -312,7 +366,7 @@ A: Yes. Export goes through the same filter chain as any other endpoint. If your
 A: Nested entities are exported as their `toString()` representation. For relational IDs, the foreign key value is used. Complex nested graphs are flattened to a single cell value.
 
 **Q: Can I change the column header names?**
-A: Column headers use the Java field name by default. There is no annotation override for export headers in the current version — if you need custom headers, use a custom `.jrxml` template (PDF) or post-process the CSV.
+A: In PDF files, through your message files (see [Company identity and languages](#company-identity-and-languages)). CSV and XLSX exports of entities keep the Java field names; use an `ExportDataset` for other headers.
 
 **Q: What encoding is used for CSV?**
 A: UTF-8 with a BOM (byte order mark). This ensures Excel on Windows opens the file correctly without a manual import step.

@@ -11,6 +11,10 @@ import io.github.hackermanme.flashapi.controller.FlashRouteRegistrar;
 import io.github.hackermanme.flashapi.dashboard.DashboardController;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.exception.FlashExceptionHandler;
+import io.github.hackermanme.flashapi.controller.ExportEndpoint;
+import io.github.hackermanme.flashapi.controller.RequestPartition;
+import io.github.hackermanme.flashapi.export.BrandingProvider;
+import io.github.hackermanme.flashapi.export.ExportDataset;
 import io.github.hackermanme.flashapi.export.ExportHandler;
 import io.github.hackermanme.flashapi.guard.FeatureGuardHandler;
 import io.github.hackermanme.flashapi.guard.PlanLimitResolver;
@@ -57,6 +61,8 @@ import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.util.LinkedHashSet;
@@ -156,11 +162,15 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public ExportHandler flashExportHandler(org.springframework.context.ApplicationEventPublisher events) {
+    public ExportHandler flashExportHandler(
+            org.springframework.beans.factory.ObjectProvider<BrandingProvider> branding,
+            PlatformTransactionManager transactionManager) {
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setReadOnly(true);
         return new ExportHandler(
                 properties.getExport().getMaxRows(),
                 properties.getExport().getReportsPath(),
-                events);
+                context, context, branding.getIfAvailable(), readOnly);
     }
 
     @Bean
@@ -278,28 +288,32 @@ public class FlashAutoConfiguration {
         SecurityEvaluator securityEvaluator = context.getBean(SecurityEvaluator.class);
         TenantResolver tenantResolver = context.getBean(TenantResolver.class);
         FeatureGuardHandler featureGuardHandler = context.getBean(FeatureGuardHandler.class);
-        if (tenantResolver instanceof HeaderTenantResolver && !properties.getTenant().isTrustHeader()
-                && entities.stream().anyMatch(EntityMetadata::isMultiTenant)) {
+        boolean multiTenant = entities.stream().anyMatch(EntityMetadata::isMultiTenant);
+        boolean forgeable = tenantResolver instanceof HeaderTenantResolver && !properties.getTenant().isTrustHeader();
+        if (forgeable && multiTenant) {
             throw new IllegalStateException("FlashAPI: multi-tenant entities need a tenant that clients cannot forge. "
                     + "Set flashapi.tenant.source=jwt-claim or issuer, register a TenantResolver bean "
                     + "(see docs/multi-tenancy.md), or set "
                     + "flashapi.tenant.trust-header=true if a trusted proxy overwrites the '"
                     + properties.getTenant().getHeaderName() + "' header.");
         }
+        RequestPartition partition = new RequestPartition(forgeable ? null : tenantResolver, scopeResolver(entities));
         FlashRouteRegistrar registrar = new FlashRouteRegistrar(
                 handlerMapping, crudService, serviceResolver, exportHandler, bulkHandler,
-                relationExpander, cacheManager, rateLimiter, securityEvaluator, tenantResolver,
+                relationExpander, cacheManager, rateLimiter, securityEvaluator, partition,
                 featureGuardHandler, properties.getBasePath(),
                 properties.getDefaultPageSize(), properties.getMaxPageSize());
-        if (entities.stream().anyMatch(EntityMetadata::isScoped)) {
-            ScopeResolver scopeResolver = context.getBeanProvider(ScopeResolver.class).getIfAvailable();
-            if (scopeResolver == null) {
-                throw new IllegalStateException("FlashAPI: entities declare a scopeField but there is no "
-                        + "ScopeResolver. Declare one, or add spring-security-oauth2-core to read token claims.");
-            }
-            registrar.setScopeResolver(scopeResolver);
-        }
         registrar.registerAll(entities);
+
+        List<ExportDataset<?>> datasets = exportDatasets();
+        if (!datasets.isEmpty() && properties.getExport().isEnabled()) {
+            if (entities.stream().anyMatch(entity -> "exports".equals(entity.path()))) {
+                throw new IllegalStateException("FlashAPI: the path 'exports' is taken by an entity, "
+                        + "ExportDataset beans need it. Set another path on this entity.");
+            }
+            registrar.registerExports(new ExportEndpoint(
+                    datasets, exportHandler, securityEvaluator, partition, multiTenant));
+        }
 
         log.info("FlashAPI: {} entities registered, endpoints available at {}/",
                 entities.size(), properties.getBasePath());
@@ -314,6 +328,23 @@ public class FlashAutoConfiguration {
 
         wireWebSocketHandler(entities);
         warnIfSpringSecurityMayBlock();
+    }
+
+    /** Null when no entity declares a scopeField. */
+    private ScopeResolver scopeResolver(List<EntityMetadata> entities) {
+        if (entities.stream().noneMatch(EntityMetadata::isScoped)) return null;
+        ScopeResolver resolver = context.getBeanProvider(ScopeResolver.class).getIfAvailable();
+        if (resolver == null) {
+            throw new IllegalStateException("FlashAPI: entities declare a scopeField but there is no "
+                    + "ScopeResolver. Declare one, or add spring-security-oauth2-core to read token claims.");
+        }
+        return resolver;
+    }
+
+    private List<ExportDataset<?>> exportDatasets() {
+        List<ExportDataset<?>> datasets = new java.util.ArrayList<>();
+        context.getBeanProvider(ExportDataset.class).orderedStream().forEach(datasets::add);
+        return datasets;
     }
 
     private void wireWebSocketHandler(List<EntityMetadata> entities) {

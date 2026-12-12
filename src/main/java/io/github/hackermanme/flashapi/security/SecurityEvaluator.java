@@ -76,8 +76,11 @@ public class SecurityEvaluator {
             }
         }
 
-        String[] requiredRoles = resolveRoles(secured, operation);
+        return evaluateRoles(resolveRoles(secured, operation));
+    }
 
+    /** Whether the current user holds one of these roles or permissions. */
+    public SecurityResult evaluateRoles(String... requiredRoles) {
         if (requiredRoles.length == 1 && PERMIT_ALL.equals(requiredRoles[0])) {
             return SecurityResult.ALLOWED;
         }

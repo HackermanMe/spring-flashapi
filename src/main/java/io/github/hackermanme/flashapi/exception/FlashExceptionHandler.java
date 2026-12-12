@@ -1,6 +1,7 @@
 package io.github.hackermanme.flashapi.exception;
 
 import io.github.hackermanme.flashapi.bulk.BulkLimitExceededException;
+import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.FlashEndpointHandler;
 import io.github.hackermanme.flashapi.controller.FlashBulkEndpointHandler;
 import io.github.hackermanme.flashapi.export.ExportUnavailableException;
@@ -26,7 +27,7 @@ import java.util.Map;
  * Exception handler scoped to FlashAPI handlers only.
  * Does not interfere with user-defined controllers or Spring's default error handling.
  */
-@RestControllerAdvice(assignableTypes = {FlashEndpointHandler.class, FlashBulkEndpointHandler.class})
+@RestControllerAdvice(assignableTypes = {FlashEndpointHandler.class, FlashBulkEndpointHandler.class, ExportEndpoint.class})
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class FlashExceptionHandler {
 

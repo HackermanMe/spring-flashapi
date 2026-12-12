@@ -1,50 +1,50 @@
 package io.github.hackermanme.flashapi.export;
 
-import io.github.hackermanme.flashapi.registry.FieldMetadata;
-
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 import java.util.List;
 
-public final class CsvExporter {
+/** Plain data: no totals, so that the file can be read back by a program. */
+final class CsvExporter {
 
     private CsvExporter() {}
 
-    public static void write(OutputStream out, List<FieldMetadata> columns, List<Object> entities)
-            throws IOException {
-        Writer writer = new OutputStreamWriter(out, StandardCharsets.UTF_8);
+    static <T> void write(OutputStream out, ExportTable<T> table, Iterator<T> rows) throws IOException {
+        Writer writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8), 1 << 16);
         // BOM for Excel UTF-8 recognition
         writer.write('﻿');
+        writeLine(writer, table.headers());
 
-        // Header row
-        for (int i = 0; i < columns.size(); i++) {
-            if (i > 0) writer.write(',');
-            writer.write(escapeCsv(columns.get(i).name()));
+        List<ExportColumn<T>> columns = table.columns();
+        while (rows.hasNext()) {
+            T row = rows.next();
+            writeLine(writer, columns.stream().map(column -> cellText(column.value().apply(row))).toList());
         }
-        writer.write("\r\n");
         writer.flush();
-
-        // Data rows
-        for (Object entity : entities) {
-            for (int i = 0; i < columns.size(); i++) {
-                if (i > 0) writer.write(',');
-                Object value = readField(columns.get(i), entity);
-                writer.write(escapeCsv(cellText(value)));
-            }
-            writer.write("\r\n");
-            writer.flush();
-        }
     }
 
-    private static String cellText(Object value) {
+    static void writeLine(Writer writer, List<String> cells) throws IOException {
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0) writer.write(',');
+            writer.write(escapeCsv(cells.get(i)));
+        }
+        writer.write("\r\n");
+    }
+
+    static String cellText(Object value) {
         if (value == null) return "";
         String text = value.toString();
         // spreadsheets execute text starting with these characters as a formula
-        boolean formula = !(value instanceof Number) && !text.isEmpty() && "=+-@\t\r".indexOf(text.charAt(0)) >= 0;
-        return formula ? "'" + text : text;
+        return !(value instanceof Number) && startsLikeFormula(text) ? "'" + text : text;
+    }
+
+    static boolean startsLikeFormula(String text) {
+        return !text.isEmpty() && "=+-@\t\r".indexOf(text.charAt(0)) >= 0;
     }
 
     private static String escapeCsv(String value) {
@@ -52,13 +52,5 @@ public final class CsvExporter {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
-    }
-
-    private static Object readField(FieldMetadata field, Object entity) {
-        try {
-            return field.javaField().get(entity);
-        } catch (IllegalAccessException e) {
-            return null;
-        }
     }
 }

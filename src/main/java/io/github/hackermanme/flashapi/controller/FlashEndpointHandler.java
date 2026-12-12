@@ -5,10 +5,6 @@ import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
-import io.github.hackermanme.flashapi.tenant.ScopeContext;
-import io.github.hackermanme.flashapi.tenant.ScopeResolver;
-import io.github.hackermanme.flashapi.tenant.TenantContext;
-import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -30,24 +26,18 @@ public final class FlashEndpointHandler {
     private final String operation;
     private final FlashRateLimiter rateLimiter;
     private final SecurityEvaluator securityEvaluator;
-    private final TenantResolver tenantResolver;
+    private final RequestPartition partition;
     private final FeatureGuardHandler featureGuardHandler;
 
     public FlashEndpointHandler(FlashController controller, String operation,
                                 FlashRateLimiter rateLimiter, SecurityEvaluator securityEvaluator,
-                                TenantResolver tenantResolver, FeatureGuardHandler featureGuardHandler) {
+                                RequestPartition partition, FeatureGuardHandler featureGuardHandler) {
         this.controller = controller;
         this.operation = operation;
         this.rateLimiter = rateLimiter;
         this.securityEvaluator = securityEvaluator;
-        this.tenantResolver = tenantResolver;
+        this.partition = partition;
         this.featureGuardHandler = featureGuardHandler;
-    }
-
-    private ScopeResolver scopeResolver;
-
-    void setScopeResolver(ScopeResolver scopeResolver) {
-        this.scopeResolver = scopeResolver;
     }
 
     public ResponseEntity<?> handle(
@@ -56,19 +46,10 @@ public final class FlashEndpointHandler {
             @RequestParam(required = false) Map<String, String> params,
             @RequestBody(required = false) Map<String, Object> body) throws IOException {
 
-        if (tenantResolver != null) {
-            String tenantId = tenantResolver.resolve(request);
-            if (tenantId != null) {
-                TenantContext.set(tenantId);
-            } else if (controller.getMetadata().isMultiTenant()) {
+        try {
+            if (!partition.enter(request, controller.getMetadata().isMultiTenant())) {
                 return ResponseEntity.badRequest()
                         .body(Map.of("error", "Tenant context required"));
-            }
-        }
-
-        try {
-            if (scopeResolver != null) {
-                ScopeContext.set(scopeResolver.resolve(request));
             }
 
             if (securityEvaluator != null) {
@@ -107,8 +88,7 @@ public final class FlashEndpointHandler {
             }
 
             if ("export".equals(operation)) {
-                controller.export(params != null ? params : Map.of(), response);
-                return null;
+                return controller.export(params != null ? params : Map.of(), response);
             }
 
             // a restore brings a record back into the count
@@ -132,8 +112,7 @@ public final class FlashEndpointHandler {
                 default -> ResponseEntity.internalServerError().build();
             };
         } finally {
-            TenantContext.clear();
-            ScopeContext.clear();
+            partition.leave();
         }
     }
 
