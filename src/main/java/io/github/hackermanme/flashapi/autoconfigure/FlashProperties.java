@@ -190,9 +190,35 @@ public class FlashProperties {
         public void setThreads(int threads) { this.threads = threads; }
     }
 
+    /** Copies audit entries to a central service. */
+    public static class HttpSinkProperties {
+        private String url;
+        /** Value of the Authorization header. */
+        private String authorization;
+        private int timeoutSeconds = 10;
+
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
+        public String getAuthorization() { return authorization; }
+        public void setAuthorization(String authorization) { this.authorization = authorization; }
+        public int getTimeoutSeconds() { return timeoutSeconds; }
+        public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+    }
+
     public static class AuditProperties {
         private boolean enabled = true;
         private String tableName = "flash_audit_log";
+        /** Seals the entries with HMAC-SHA256, each one on top of the one before. */
+        private String chainSecret;
+        /** Role or permission that may call the verification endpoint. */
+        private String verifyPermission = "ADMIN";
+        private final HttpSinkProperties http = new HttpSinkProperties();
+
+        public String getChainSecret() { return chainSecret; }
+        public void setChainSecret(String chainSecret) { this.chainSecret = chainSecret; }
+        public String getVerifyPermission() { return verifyPermission; }
+        public void setVerifyPermission(String verifyPermission) { this.verifyPermission = verifyPermission; }
+        public HttpSinkProperties getHttp() { return http; }
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }

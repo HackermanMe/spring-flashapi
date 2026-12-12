@@ -39,6 +39,23 @@ See [error-handling.md](error-handling.md).
 - `OwnershipException`, `BulkLimitExceededException`, `ExportUnavailableException` and `FlashValidationHandler` are gone: catch `FlashApiException` and read its `code()`.
 - The constructors of `RequestGate`, `BulkHandler`, `FlashExceptionHandler`, `ExportHandler`, `RelationExpander`, `FeatureGuardHandler` and `FlashWebSocketConfig` changed.
 
+#### 4. Audit table
+
+`flash_audit_log` has new columns. With `spring.jpa.hibernate.ddl-auto=update` there is nothing to do. Otherwise, run this before starting the new version (PostgreSQL syntax):
+
+```sql
+ALTER TABLE flash_audit_log
+    ADD COLUMN tenant_id VARCHAR(255),
+    ADD COLUMN correlation_id VARCHAR(64),
+    ADD COLUMN ip VARCHAR(45),
+    ADD COLUMN user_agent VARCHAR(255),
+    ADD COLUMN delivered BOOLEAN,
+    ADD COLUMN seal_number BIGINT UNIQUE,
+    ADD COLUMN previous_hash VARCHAR(64),
+    ADD COLUMN hash VARCHAR(64);
+CREATE INDEX idx_audit_delivered ON flash_audit_log (delivered);
+```
+
 ---
 
 ## v1.x → v2.0.0

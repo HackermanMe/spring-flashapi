@@ -1,5 +1,10 @@
 package io.github.hackermanme.flashapi.autoconfigure;
 
+import io.github.hackermanme.flashapi.audit.AuditChain;
+import io.github.hackermanme.flashapi.audit.AuditRelay;
+import io.github.hackermanme.flashapi.audit.AuditSink;
+import io.github.hackermanme.flashapi.audit.HttpAuditSink;
+import io.github.hackermanme.flashapi.controller.AuditEndpoint;
 import io.github.hackermanme.flashapi.observability.CorrelationFilter;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.ObjectProvider;
@@ -104,7 +109,36 @@ public class FlashAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public AuditService flashAuditService() {
-        return new AuditService(entityManager, properties.getAudit().isEnabled());
+        // looked up by name: the sink may itself need beans that write audit entries
+        return new AuditService(entityManager, properties.getAudit().isEnabled(),
+                context.getBeanNamesForType(AuditSink.class, true, false).length > 0);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AuditSink.class)
+    @ConditionalOnProperty(name = "flashapi.audit.http.url")
+    public HttpAuditSink flashHttpAuditSink() {
+        FlashProperties.HttpSinkProperties http = properties.getAudit().getHttp();
+        return new HttpAuditSink(http.getUrl(), http.getAuthorization(),
+                context.getEnvironment().getProperty("spring.application.name", "application"),
+                java.time.Duration.ofSeconds(http.getTimeoutSeconds()));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(name = "flashapi.audit.chain-secret")
+    public AuditChain flashAuditChain(PlatformTransactionManager transactionManager) {
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setReadOnly(true);
+        return new AuditChain(entityManager, readOnly, properties.getAudit().getChainSecret());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AuditRelay flashAuditRelay(PlatformTransactionManager transactionManager,
+                                      ObjectProvider<AuditChain> chain, ObjectProvider<AuditSink> sink) {
+        return new AuditRelay(entityManager, new TransactionTemplate(transactionManager),
+                chain.getIfAvailable(), sink.getIfAvailable());
     }
 
     @Bean
@@ -373,6 +407,16 @@ public class FlashAutoConfiguration {
                 registrar.registerExports(new ExportEndpoint(
                         datasets, exportHandler, securityEvaluator, gate));
             }
+        }
+
+        AuditChain chain = context.getBeanProvider(AuditChain.class).getIfAvailable();
+        if (chain != null) {
+            if (entities.stream().anyMatch(entity -> "audit".equals(entity.path()))) {
+                throw new IllegalStateException("FlashAPI: the path 'audit' is taken by an entity, "
+                        + "the verification of the audit chain needs it. Set another path on this entity.");
+            }
+            registrar.registerAudit(new AuditEndpoint(
+                    chain, securityEvaluator, properties.getAudit().getVerifyPermission()));
         }
 
         List<ImportDataset> imports = context.getBeanProvider(ImportDataset.class).orderedStream().toList();
