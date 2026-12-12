@@ -48,7 +48,7 @@ public class SpringSecurityEvaluator extends SecurityEvaluator {
 
     @Override
     protected Collection<String> getCurrentAuthorities() {
-        return authoritiesOf(SecurityContextHolder.getContext().getAuthentication());
+        return permissionsOf(SecurityContextHolder.getContext().getAuthentication());
     }
 
     @Override

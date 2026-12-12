@@ -3,19 +3,60 @@ package io.github.hackermanme.flashapi.security;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SecurityEvaluator {
 
     private static final String PERMIT_ALL = "permitAll";
     private static final String AUTHENTICATED = "authenticated";
+    private static final int MAX_CACHED_USERS = 10_000;
+    private static final Logger log = LoggerFactory.getLogger(SecurityEvaluator.class);
 
     private volatile FlashPrincipalResolver principalResolver;
+
+    private volatile PermissionResolver permissionResolver;
+    private volatile long permissionCacheMillis;
+    private final Map<String, CachedPermissions> permissionCache = new ConcurrentHashMap<>();
+
+    private record CachedPermissions(Collection<String> permissions, long expiresAt) {}
+
+    public void setPermissionResolver(PermissionResolver resolver, int cacheSeconds) {
+        this.permissionResolver = resolver;
+        this.permissionCacheMillis = cacheSeconds * 1000L;
+        permissionCache.clear();
+    }
+
+    /** Roles and permissions of this user: the {@link PermissionResolver} if any, else the token. */
+    protected Collection<String> permissionsOf(java.security.Principal principal) {
+        PermissionResolver resolver = this.permissionResolver;
+        if (principal == null) return Set.of();
+        if (resolver == null) return authoritiesOf(principal);
+
+        long now = System.currentTimeMillis();
+        CachedPermissions cached = permissionCache.get(principal.getName());
+        if (cached != null && cached.expiresAt() > now) return cached.permissions();
+        try {
+            Collection<String> permissions = Set.copyOf(resolver.permissionsOf(principal));
+            if (permissionCacheMillis > 0) {
+                // ponytail: drops everything when full; an LRU if one instance ever serves that many users
+                if (permissionCache.size() >= MAX_CACHED_USERS) permissionCache.clear();
+                permissionCache.put(principal.getName(), new CachedPermissions(permissions, now + permissionCacheMillis));
+            }
+            return permissions;
+        } catch (RuntimeException e) {
+            log.error("FlashAPI: PermissionResolver failed for '{}', access denied", principal.getName(), e);
+            return Set.of();
+        }
+    }
 
     public void setPrincipalResolver(FlashPrincipalResolver resolver) {
         this.principalResolver = resolver;
@@ -61,7 +102,7 @@ public class SecurityEvaluator {
         if (roles.length == 1 && PERMIT_ALL.equals(roles[0])) return true;
         if (principal == null) return false;
         if (roles.length == 0 || (roles.length == 1 && AUTHENTICATED.equals(roles[0]))) return true;
-        return hasAny(authoritiesOf(principal), roles);
+        return hasAny(permissionsOf(principal), roles);
     }
 
     private static boolean hasAny(Collection<String> authorities, String[] requiredRoles) {

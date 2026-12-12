@@ -608,3 +608,26 @@ void adminCanDelete() throws Exception {
         .andExpect(status().isNoContent());
 }
 ```
+
+## Fine-grained permissions
+
+Any string works as a role, so each operation can require its own permission:
+
+```java
+@FlashSecured(read = "INVOICE_READ", write = "INVOICE_WRITE",
+              delete = "INVOICE_DELETE", export = "INVOICE_EXPORT")
+```
+
+By default they are matched against the token authorities. To read them from a central service, declare a `PermissionResolver` bean:
+
+```java
+@Bean
+PermissionResolver permissions(RestClient directory) {
+    return principal -> directory.get()
+            .uri("/users/{name}/permissions", principal.getName())
+            .retrieve()
+            .body(new ParameterizedTypeReference<List<String>>() {});
+}
+```
+
+Its answer replaces the token authorities and is cached per user for `flashapi.permissions.cache-seconds` (30, `0` disables). A revoked permission therefore stays usable for that long. If the resolver throws, access is denied and the failure is logged. Set timeouts on the HTTP client: a slow directory slows every checked request.

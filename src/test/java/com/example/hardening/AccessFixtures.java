@@ -30,4 +30,15 @@ final class AccessFixtures {
         private Long id;
         private String label;
     }
+
+    /** One permission per operation. */
+    @Entity(name = "Invoice")
+    @FlashEntity
+    @FlashSecured(read = "INVOICE_READ", create = "INVOICE_CREATE", update = "INVOICE_UPDATE",
+            delete = "INVOICE_DELETE", export = "INVOICE_EXPORT")
+    public static class Invoice {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String label;
+    }
 }
