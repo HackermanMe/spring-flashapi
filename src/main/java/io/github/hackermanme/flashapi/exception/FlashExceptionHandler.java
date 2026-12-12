@@ -51,6 +51,18 @@ public class FlashExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
 
+    @ExceptionHandler(SecurityException.class)
+    public ResponseEntity<Map<String, Object>> handleSecurity(SecurityException ex) {
+        return forbidden(ex.getMessage());
+    }
+
+    private ResponseEntity<Map<String, Object>> forbidden(String message) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", 403);
+        body.put("error", message != null ? message : "Access denied");
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
+
     @ExceptionHandler(OwnershipException.class)
     public ResponseEntity<Map<String, Object>> handleOwnership(OwnershipException ex) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -136,6 +148,9 @@ public class FlashExceptionHandler {
         // to avoid hard dependency on hibernate-validator
         if (isConstraintViolation(ex)) {
             return handleConstraintViolation(ex);
+        }
+        if (ex.getClass().getName().equals("org.springframework.security.access.AccessDeniedException")) {
+            return forbidden(ex.getMessage());
         }
         log.error("FlashAPI unhandled exception", ex);
         Map<String, Object> body = new LinkedHashMap<>();

@@ -62,15 +62,15 @@ public final class PdfExporter {
             throws JRException {
         JasperDesign design = new JasperDesign();
         design.setName(entityName + "_export");
-        design.setPageWidth(595);
+        int colWidth = Math.max(50, (595 - 40) / columns.size());
+        int usableWidth = Math.max(595 - 40, colWidth * columns.size()); // widen rather than cut columns off
+        design.setPageWidth(usableWidth + 40);
+        design.setColumnWidth(usableWidth);
         design.setPageHeight(842);
         design.setLeftMargin(20);
         design.setRightMargin(20);
         design.setTopMargin(30);
         design.setBottomMargin(30);
-
-        int usableWidth = 595 - 40;
-        int colWidth = Math.max(50, usableWidth / columns.size());
 
         // Fields
         for (FieldMetadata col : columns) {
