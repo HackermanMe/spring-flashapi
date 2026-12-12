@@ -5,10 +5,6 @@ import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
-import io.github.hackermanme.flashapi.tenant.ScopeContext;
-import io.github.hackermanme.flashapi.tenant.ScopeResolver;
-import io.github.hackermanme.flashapi.tenant.TenantContext;
-import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,43 +18,28 @@ public final class FlashBulkEndpointHandler {
     private final String operation;
     private final FlashRateLimiter rateLimiter;
     private final SecurityEvaluator securityEvaluator;
-    private final TenantResolver tenantResolver;
+    private final RequestPartition partition;
     private final FeatureGuardHandler featureGuardHandler;
 
     public FlashBulkEndpointHandler(FlashController controller, String operation,
                                     FlashRateLimiter rateLimiter, SecurityEvaluator securityEvaluator,
-                                    TenantResolver tenantResolver, FeatureGuardHandler featureGuardHandler) {
+                                    RequestPartition partition, FeatureGuardHandler featureGuardHandler) {
         this.controller = controller;
         this.operation = operation;
         this.rateLimiter = rateLimiter;
         this.securityEvaluator = securityEvaluator;
-        this.tenantResolver = tenantResolver;
+        this.partition = partition;
         this.featureGuardHandler = featureGuardHandler;
-    }
-
-    private ScopeResolver scopeResolver;
-
-    void setScopeResolver(ScopeResolver scopeResolver) {
-        this.scopeResolver = scopeResolver;
     }
 
     public ResponseEntity<?> handle(
             HttpServletRequest request,
             @RequestBody(required = false) Object body) {
 
-        if (tenantResolver != null) {
-            String tenantId = tenantResolver.resolve(request);
-            if (tenantId != null) {
-                TenantContext.set(tenantId);
-            } else if (controller.getMetadata().isMultiTenant()) {
+        try {
+            if (!partition.enter(request, controller.getMetadata().isMultiTenant())) {
                 return ResponseEntity.badRequest()
                         .body(Map.of("error", "Tenant context required"));
-            }
-        }
-
-        try {
-            if (scopeResolver != null) {
-                ScopeContext.set(scopeResolver.resolve(request));
             }
 
             if (securityEvaluator != null) {
@@ -96,8 +77,7 @@ public final class FlashBulkEndpointHandler {
                 default -> ResponseEntity.internalServerError().build();
             };
         } finally {
-            TenantContext.clear();
-            ScopeContext.clear();
+            partition.leave();
         }
     }
 

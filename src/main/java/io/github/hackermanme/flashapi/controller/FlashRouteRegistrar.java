@@ -9,8 +9,6 @@ import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
-import io.github.hackermanme.flashapi.tenant.ScopeResolver;
-import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import io.github.hackermanme.flashapi.service.FlashWriteOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.service.ServiceResolver;
@@ -42,19 +40,12 @@ public final class FlashRouteRegistrar {
     private final FlashCacheManager cacheManager;
     private final FlashRateLimiter rateLimiter;
     private final SecurityEvaluator securityEvaluator;
-    private final TenantResolver tenantResolver;
+    private final RequestPartition partition;
     private final FeatureGuardHandler featureGuardHandler;
     private final String basePath;
     private final int defaultPageSize;
     private final int maxPageSize;
     private final Set<String> existingMappings;
-
-    private ScopeResolver scopeResolver;
-
-    /** Needed when an entity declares a scopeField. */
-    public void setScopeResolver(ScopeResolver scopeResolver) {
-        this.scopeResolver = scopeResolver;
-    }
 
     public FlashRouteRegistrar(RequestMappingHandlerMapping handlerMapping,
                                GenericCrudService crudService,
@@ -65,7 +56,7 @@ public final class FlashRouteRegistrar {
                                FlashCacheManager cacheManager,
                                FlashRateLimiter rateLimiter,
                                SecurityEvaluator securityEvaluator,
-                               TenantResolver tenantResolver,
+                               RequestPartition partition,
                                FeatureGuardHandler featureGuardHandler,
                                String basePath, int defaultPageSize, int maxPageSize) {
         this.handlerMapping = handlerMapping;
@@ -77,7 +68,7 @@ public final class FlashRouteRegistrar {
         this.cacheManager = cacheManager;
         this.rateLimiter = rateLimiter;
         this.securityEvaluator = securityEvaluator;
-        this.tenantResolver = tenantResolver;
+        this.partition = partition;
         this.featureGuardHandler = featureGuardHandler;
         this.basePath = normalizePath(basePath);
         this.defaultPageSize = defaultPageSize;
@@ -92,6 +83,18 @@ public final class FlashRouteRegistrar {
                     meta, crudService, custom, exportHandler, bulkHandler, relationExpander, cacheManager,
                     securityEvaluator, defaultPageSize, maxPageSize);
             registerEntity(meta, controller);
+        }
+    }
+
+    public void registerExports(ExportEndpoint endpoint) {
+        try {
+            handlerMapping.registerMapping(
+                    RequestMappingInfo.paths(basePath + "/exports/{dataset}").methods(RequestMethod.GET).build(),
+                    endpoint, ExportEndpoint.class.getMethod("export",
+                            jakarta.servlet.http.HttpServletRequest.class,
+                            jakarta.servlet.http.HttpServletResponse.class, String.class, java.util.Map.class));
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("FlashAPI internal error: missing handler method", e);
         }
     }
 
@@ -154,8 +157,7 @@ public final class FlashRouteRegistrar {
                 .methods(method)
                 .build();
 
-        var handler = new FlashEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, tenantResolver, featureGuardHandler);
-        handler.setScopeResolver(scopeResolver);
+        var handler = new FlashEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, partition, featureGuardHandler);
         var handleMethod = FlashEndpointHandler.class.getMethod("handle",
                 jakarta.servlet.http.HttpServletRequest.class,
                 jakarta.servlet.http.HttpServletResponse.class,
@@ -179,8 +181,7 @@ public final class FlashRouteRegistrar {
                 .methods(method)
                 .build();
 
-        var handler = new FlashBulkEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, tenantResolver, featureGuardHandler);
-        handler.setScopeResolver(scopeResolver);
+        var handler = new FlashBulkEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, partition, featureGuardHandler);
         var handleMethod = FlashBulkEndpointHandler.class.getMethod("handle",
                 jakarta.servlet.http.HttpServletRequest.class, Object.class);
 

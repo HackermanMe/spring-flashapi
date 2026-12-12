@@ -1,0 +1,89 @@
+package io.github.hackermanme.flashapi.export;
+
+import org.springframework.context.MessageSource;
+
+import java.math.BigDecimal;
+import java.text.MessageFormat;
+import java.text.NumberFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.Locale;
+import java.util.ResourceBundle;
+
+/**
+ * Labels and formats of a document in the reader's language. The application's own messages
+ * win over the built-in ones (English and French).
+ */
+final class ExportTexts {
+
+    private final MessageSource messages;
+    private final ResourceBundle defaults;
+    private final Locale locale;
+    private final ZoneId zone;
+    private final DateTimeFormatter date;
+    private final DateTimeFormatter dateTime;
+
+    ExportTexts(MessageSource messages, Locale locale, ZoneId zone) {
+        this.messages = messages;
+        this.locale = locale;
+        this.zone = zone;
+        this.defaults = ResourceBundle.getBundle("flashapi.export", locale,
+                ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
+        this.date = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale);
+        this.dateTime = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale);
+    }
+
+    Locale locale() {
+        return locale;
+    }
+
+    String text(String key, Object... args) {
+        String builtIn = new MessageFormat(defaults.getString(key), locale).format(args);
+        return messages.getMessage("flashapi.export." + key, args, builtIn, locale);
+    }
+
+    String label(String exportId, String column) {
+        return messages.getMessage("flashapi." + exportId + "." + column, null, column, locale);
+    }
+
+    String now() {
+        return format(Instant.now(), ExportColumn.Type.DATE);
+    }
+
+    String format(Object value, ExportColumn.Type type) {
+        return switch (value) {
+            case null -> "";
+            case Boolean b -> text(b ? "yes" : "no");
+            case LocalDate d -> printable(date.format(d));
+            case LocalDateTime d -> printable(dateTime.format(d));
+            case Instant i -> printable(dateTime.format(i.atZone(zone)));
+            case OffsetDateTime d -> printable(dateTime.format(d.atZoneSameInstant(zone)));
+            case ZonedDateTime d -> printable(dateTime.format(d.withZoneSameInstant(zone)));
+            case java.sql.Date d -> printable(date.format(d.toLocalDate()));
+            case java.util.Date d -> printable(dateTime.format(d.toInstant().atZone(zone)));
+            case Number n when type == ExportColumn.Type.AMOUNT -> amount(n);
+            default -> value.toString();
+        };
+    }
+
+    private String amount(Number number) {
+        NumberFormat format = NumberFormat.getNumberInstance(locale);
+        format.setMaximumFractionDigits(6);
+        if (number instanceof BigDecimal decimal && decimal.scale() > 0) {
+            format.setMaximumFractionDigits(decimal.scale());
+            format.setMinimumFractionDigits(decimal.scale());
+        }
+        return printable(format.format(number));
+    }
+
+    /** The standard PDF fonts have no narrow no-break space, which French numbers use. */
+    private static String printable(String text) {
+        return text.replace(' ', ' ');
+    }
+}

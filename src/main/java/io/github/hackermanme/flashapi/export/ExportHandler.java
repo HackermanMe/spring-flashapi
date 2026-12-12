@@ -8,137 +8,265 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.util.ClassUtils;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
+import java.time.temporal.Temporal;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.function.BiFunction;
+import java.util.NoSuchElementException;
+import java.util.stream.Stream;
 
+/** Writes exports row by row, from an entity or an {@link ExportDataset}. */
 public final class ExportHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ExportHandler.class);
     private static final DateTimeFormatter TIMESTAMP_FMT = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
-    private static final int FETCH_BATCH_SIZE = 500;
 
     private final int maxRows;
     private final String reportsPath;
-
     private final ApplicationEventPublisher events;
+    private final MessageSource messages;
+    private final BrandingProvider brandingProvider;
+    private final TransactionOperations readOnlyTransaction;
 
-    public ExportHandler(int maxRows, String reportsPath, ApplicationEventPublisher events) {
-        this.events = events;
+    /** @param brandingProvider null to print no identity on PDF documents */
+    public ExportHandler(int maxRows, String reportsPath, ApplicationEventPublisher events, MessageSource messages,
+                         BrandingProvider brandingProvider, TransactionOperations readOnlyTransaction) {
         this.maxRows = maxRows;
         this.reportsPath = reportsPath;
+        this.events = events;
+        this.messages = messages;
+        this.brandingProvider = brandingProvider;
+        this.readOnlyTransaction = readOnlyTransaction;
     }
 
-    public void export(EntityMetadata meta, ExportFormat format, Map<String, String> filters,
-                       String sortParam, HttpServletResponse response, String actor,
-                       BiFunction<Pageable, Map<String, String>, Page<Object>> pages) throws IOException {
+    /** Null when the file has been sent, otherwise the response to send. */
+    public ResponseEntity<?> export(EntityMetadata meta, ExportFormat format, Map<String, String> filters,
+                                    RowSource<Object> rows, String actor, HttpServletResponse response)
+            throws IOException {
+        List<ExportColumn<Object>> columns = meta.exportableFields().stream().map(ExportHandler::column).toList();
+        ExportTexts texts = texts();
+        // data files keep the field names, documents show labels
+        List<String> headers = columns.stream().map(column -> format == ExportFormat.PDF
+                ? texts.label(meta.entityName(), column.name()) : column.name()).toList();
+        var table = new ExportTable<>(meta.path(), meta.entityName(), columns, headers, Map.copyOf(filters),
+                row -> false, templatePath(meta.path()), texts, branding(format, texts.locale()));
+        return send(meta.entityName(), table, format, rows, actor, response);
+    }
 
+    /** Null when the file has been sent, otherwise the response to send. */
+    public <T> ResponseEntity<?> export(ExportDataset<T> dataset, ExportFormat format, Map<String, String> filters,
+                                        String actor, HttpServletResponse response) throws IOException {
+        Map<String, String> given = Map.copyOf(filters);
+        ExportTexts texts = texts();
+        List<ExportColumn<T>> columns = dataset.columns();
+        var table = new ExportTable<>(dataset.id(), dataset.title(), columns,
+                columns.stream().map(column -> texts.label(dataset.id(), column.name())).toList(), given,
+                dataset::emphasized, templatePath(dataset.id()), texts, branding(format, texts.locale()));
+        return send(dataset.id(), table, format, new DatasetRows<>(dataset, given), actor, response);
+    }
+
+    private <T> ResponseEntity<?> send(String name, ExportTable<T> table, ExportFormat format, RowSource<T> rows,
+                                       String actor, HttpServletResponse response) throws IOException {
         validateFormatAvailability(format);
+        String filename = table.id() + "_" + LocalDateTime.now().format(TIMESTAMP_FMT) + "." + format.extension();
 
-        List<FieldMetadata> columns = meta.exportableFields();
-        String filename = meta.path() + "_" + LocalDateTime.now().format(TIMESTAMP_FMT)
-                + "." + format.extension();
-
-        response.setContentType(format.contentType());
-        response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
-
-        List<Object> entities = fetchAll(meta, filters, sortParam, pages);
-
-        // reported before the first byte leaves: an interrupted download is still traced
-        log.info("FlashAPI: {} exports {} {} records as {}, filtered on {}",
-                actor != null ? actor : "anonymous", entities.size(), meta.entityName(), format, filters.keySet());
-        events.publishEvent(new FlashDataExportedEvent(meta.entityName(), format.extension(), Map.copyOf(filters),
-                entities.size(), actor, TenantContext.get(), Instant.now()));
-
-        switch (format) {
-            case CSV -> CsvExporter.write(response.getOutputStream(), columns, entities);
-            case XLSX -> ExcelExporter.write(response.getOutputStream(), meta.entityName(), columns, entities);
-            case PDF -> {
-                String templatePath = resolveTemplatePath(meta);
-                PdfExporter.write(response.getOutputStream(), meta.entityName(), columns, entities, templatePath);
-            }
-        }
-
+        write(name, table, format, rows, actor, new Download(response, format.contentType(), filename));
         response.flushBuffer();
-    }
-
-    private List<Object> fetchAll(EntityMetadata meta, Map<String, String> filters, String sortParam,
-                                  BiFunction<Pageable, Map<String, String>, Page<Object>> pages) {
-        List<Object> all = new ArrayList<>();
-        Sort sort = parseSort(sortParam);
-        int page = 0;
-
-        while (true) {
-            Pageable pageable = PageRequest.of(page, FETCH_BATCH_SIZE, sort);
-            Page<Object> batch = pages.apply(pageable, new java.util.HashMap<>(filters));
-            all.addAll(batch.getContent());
-
-            if (maxRows > 0 && all.size() >= maxRows) {
-                log.warn("FlashAPI: export for {} truncated at {} rows (max-rows={})",
-                        meta.entityName(), maxRows, maxRows);
-                return all.subList(0, maxRows);
-            }
-            if (!batch.hasNext()) break;
-            page++;
-        }
-        return all;
-    }
-
-    private Sort parseSort(String sortParam) {
-        if (sortParam == null || sortParam.isBlank()) return Sort.unsorted();
-        String[] parts = sortParam.split(",", 2);
-        String field = parts[0].trim();
-        Sort.Direction dir = (parts.length > 1 && "desc".equalsIgnoreCase(parts[1].trim()))
-                ? Sort.Direction.DESC : Sort.Direction.ASC;
-        return Sort.by(dir, field);
-    }
-
-    private String resolveTemplatePath(EntityMetadata meta) {
-        if (reportsPath == null || reportsPath.isBlank()) return null;
-        String path = reportsPath.endsWith("/") ? reportsPath : reportsPath + "/";
-        String templateFile = path + meta.path() + ".jrxml";
-        if (Thread.currentThread().getContextClassLoader().getResource(templateFile) != null) {
-            return templateFile;
-        }
         return null;
     }
 
-    private void validateFormatAvailability(ExportFormat format) {
-        if (format == ExportFormat.XLSX && !isPoiAvailable()) {
+    /** Returns the number of rows written. */
+    private <T> int write(String name, ExportTable<T> table, ExportFormat format, RowSource<T> source,
+                          String actor, OutputStream out) throws IOException {
+        Meter<T> meter = new Meter<>(name, maxRows);
+        boolean complete = false;
+        try {
+            source.read(rows -> {
+                meter.rows = rows;
+                switch (format) {
+                    case CSV -> CsvExporter.write(out, table, meter);
+                    case XLSX -> ExcelExporter.write(out, table, meter);
+                    case PDF -> PdfExporter.write(out, table, meter, source::count);
+                }
+            });
+            complete = true;
+            return meter.count;
+        } finally {
+            // an interrupted download is traced as well: part of the data is gone
+            if (complete || meter.count > 0) trace(name, table, format, meter.count, actor, complete);
+        }
+    }
+
+    private void trace(String name, ExportTable<?> table, ExportFormat format, int rows, String actor,
+                       boolean complete) {
+        log.info("FlashAPI: {} exported {} {} records as {}, filtered on {}{}", actor != null ? actor : "anonymous",
+                rows, name, format, table.filters().keySet(), complete ? "" : " (interrupted)");
+        events.publishEvent(new FlashDataExportedEvent(name, format.extension(), table.filters(), rows, actor,
+                TenantContext.get(), Instant.now(), complete));
+    }
+
+    private ExportTexts texts() {
+        return new ExportTexts(messages, LocaleContextHolder.getLocale(),
+                LocaleContextHolder.getTimeZone().toZoneId());
+    }
+
+    private Branding branding(ExportFormat format, Locale locale) {
+        if (format != ExportFormat.PDF || brandingProvider == null) return Branding.NONE;
+        Branding branding = brandingProvider.brandingFor(TenantContext.get(), locale);
+        return branding == null ? Branding.NONE : branding;
+    }
+
+    private static ExportColumn<Object> column(FieldMetadata field) {
+        return new ExportColumn<>(field.name(), typeOf(ClassUtils.resolvePrimitiveIfNecessary(field.type())), row -> {
+            try {
+                return field.javaField().get(row);
+            } catch (IllegalAccessException e) {
+                return null;
+            }
+        }, false);
+    }
+
+    private static ExportColumn.Type typeOf(Class<?> type) {
+        if (type == BigDecimal.class || type == Double.class || type == Float.class) return ExportColumn.Type.AMOUNT;
+        if (type == Boolean.class) return ExportColumn.Type.BOOLEAN;
+        if (Temporal.class.isAssignableFrom(type) || java.util.Date.class.isAssignableFrom(type)) {
+            return ExportColumn.Type.DATE;
+        }
+        return Number.class.isAssignableFrom(type) ? ExportColumn.Type.CODE : ExportColumn.Type.TEXT;
+    }
+
+    private String templatePath(String name) {
+        if (reportsPath == null || reportsPath.isBlank()) return null;
+        String template = (reportsPath.endsWith("/") ? reportsPath : reportsPath + "/") + name + ".jrxml";
+        return Thread.currentThread().getContextClassLoader().getResource(template) != null ? template : null;
+    }
+
+    private static void validateFormatAvailability(ExportFormat format) {
+        if (format == ExportFormat.XLSX && !isPresent("org.apache.poi.xssf.streaming.SXSSFWorkbook")) {
             throw new ExportUnavailableException(
                     "Excel export requires Apache POI. Add 'org.apache.poi:poi-ooxml' to your dependencies.");
         }
-        if (format == ExportFormat.PDF && !isJasperAvailable()) {
+        if (format == ExportFormat.PDF && !isPresent("net.sf.jasperreports.engine.JasperReport")) {
             throw new ExportUnavailableException(
                     "PDF export requires JasperReports. Add 'net.sf.jasperreports:jasperreports' to your dependencies.");
         }
     }
 
-    private static boolean isPoiAvailable() {
-        try {
-            Class.forName("org.apache.poi.xssf.streaming.SXSSFWorkbook");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
+    private static boolean isPresent(String className) {
+        return ClassUtils.isPresent(className, ExportHandler.class.getClassLoader());
+    }
+
+    private final class DatasetRows<T> implements RowSource<T> {
+
+        private final ExportDataset<T> dataset;
+        private final Map<String, String> filters;
+
+        DatasetRows(ExportDataset<T> dataset, Map<String, String> filters) {
+            this.dataset = dataset;
+            this.filters = filters;
+        }
+
+        @Override
+        public long count() {
+            return dataset.count(filters);
+        }
+
+        @Override
+        public void read(Reader<T> reader) throws IOException {
+            try {
+                readOnlyTransaction.executeWithoutResult(status -> {
+                    try (Stream<T> rows = dataset.rows(filters)) {
+                        reader.accept(rows.iterator());
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
+            } catch (UncheckedIOException e) {
+                throw e.getCause();
+            }
         }
     }
 
-    private static boolean isJasperAvailable() {
-        try {
-            Class.forName("net.sf.jasperreports.engine.JasperReport");
-            return true;
-        } catch (ClassNotFoundException e) {
+    /** Counts the rows going through and stops at the configured maximum. */
+    private static final class Meter<T> implements Iterator<T> {
+
+        private final String name;
+        private final int max;
+        private Iterator<T> rows;
+        private int count;
+
+        Meter(String name, int max) {
+            this.name = name;
+            this.max = max;
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (!rows.hasNext()) return false;
+            if (max <= 0 || count < max) return true;
+            log.warn("FlashAPI: export of {} truncated at {} rows (flashapi.export.max-rows)", name, max);
             return false;
+        }
+
+        @Override
+        public T next() {
+            if (max > 0 && count >= max) throw new NoSuchElementException();
+            T row = rows.next();
+            count++;
+            return row;
+        }
+    }
+
+    /** Turns the response into a download at the first byte: a failure before that stays a plain error. */
+    private static final class Download extends OutputStream {
+
+        private final HttpServletResponse response;
+        private final String contentType;
+        private final String filename;
+        private OutputStream out;
+
+        Download(HttpServletResponse response, String contentType, String filename) {
+            this.response = response;
+            this.contentType = contentType;
+            this.filename = filename;
+        }
+
+        private OutputStream open() throws IOException {
+            if (out == null) {
+                response.setContentType(contentType);
+                response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
+                out = response.getOutputStream();
+            }
+            return out;
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            open().write(b);
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+            open().write(bytes, offset, length);
+        }
+
+        @Override
+        public void flush() throws IOException {
+            if (out != null) out.flush();
         }
     }
 }

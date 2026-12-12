@@ -6,6 +6,7 @@ import io.github.hackermanme.flashapi.cache.FlashCacheManager;
 import io.github.hackermanme.flashapi.exception.OwnershipException;
 import io.github.hackermanme.flashapi.export.ExportFormat;
 import io.github.hackermanme.flashapi.export.ExportHandler;
+import io.github.hackermanme.flashapi.export.RowSource;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
@@ -422,30 +423,41 @@ public final class FlashController {
         );
     }
 
-    public void export(Map<String, String> params, HttpServletResponse response) throws IOException {
+    /** Null when the file has been sent, otherwise the response to send. */
+    public ResponseEntity<?> export(Map<String, String> params, HttpServletResponse response) throws IOException {
         if (!metadata.isOperationAllowed(CrudOperation.LIST)) {
-            response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
-            return;
+            return methodNotAllowed();
         }
 
         Map<String, String> mutable = new HashMap<>(params);
         String formatParam = mutable.remove("format");
         ExportFormat format = ExportFormat.fromParam(formatParam);
         if (format == null) {
-            response.sendError(HttpServletResponse.SC_BAD_REQUEST,
-                    "Invalid or missing 'format' parameter. Supported: csv, xlsx, pdf");
-            return;
+            return ResponseEntity.badRequest().body(Map.of("status", 400,
+                    "error", "Invalid or missing 'format' parameter. Supported: csv, xlsx, pdf"));
         }
 
-        String sortParam = mutable.remove("sort");
+        Sort sort = parseSort(mutable.remove("sort"));
         RESERVED_PARAMS.forEach(mutable::remove);
 
         mutable.keySet().removeIf(key -> !relationExpander.canFilter(metadata, key));
         String actor = securityEvaluator != null ? securityEvaluator.currentActor() : null;
-        exportHandler.export(metadata, format, mutable, sortParam, response, actor,
-                (pageable, filters) -> customService != null
-                        ? customService.list(pageable, filters).map(e -> (Object) e)
-                        : crudService.list(metadata, pageable, filters));
+        return exportHandler.export(metadata, format, mutable, rows(mutable, sort), actor, response);
+    }
+
+    private RowSource<Object> rows(Map<String, String> filters, Sort sort) {
+        if (customService != null) return new PagedRows(customService, filters, sort);
+        return new RowSource<>() {
+            @Override
+            public long count() {
+                return crudService.count(metadata, filters);
+            }
+
+            @Override
+            public void read(Reader<Object> reader) throws IOException {
+                crudService.readRows(metadata, filters, sort, reader);
+            }
+        };
     }
 
     public EntityMetadata getMetadata() {
@@ -511,14 +523,16 @@ public final class FlashController {
     }
 
     private Pageable buildPageable(int page, int size, String sortParam) {
-        if (sortParam == null || sortParam.isBlank()) {
-            return PageRequest.of(page, size);
-        }
+        return PageRequest.of(page, size, parseSort(sortParam));
+    }
+
+    private static Sort parseSort(String sortParam) {
+        if (sortParam == null || sortParam.isBlank()) return Sort.unsorted();
         String[] parts = sortParam.split(",", 2);
         String field = parts[0].trim();
         Sort.Direction dir = (parts.length > 1 && "desc".equalsIgnoreCase(parts[1].trim()))
                 ? Sort.Direction.DESC : Sort.Direction.ASC;
-        return PageRequest.of(page, size, Sort.by(dir, field));
+        return Sort.by(dir, field);
     }
 
     private int extractInt(String value, int defaultValue) {
