@@ -68,7 +68,8 @@ private int likeCount;
 |-------|---------------|
 | Source entity created | +1 |
 | Source entity deleted (hard or soft) | -1 |
-| Source entity updated | No change |
+| Source entity updated | No change, unless the relation changes: -1 on the old target, +1 on the new one |
+| Source entity restored (soft delete) | +1 |
 | Counter field in request body | Silently stripped (read-only) |
 
 ---

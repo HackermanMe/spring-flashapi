@@ -166,6 +166,8 @@ When a hook throws an exception:
 2. Exception propagates to the controller
 3. FlashExceptionHandler converts it to an HTTP error response
 
+The exception reaches the handler as thrown, also when the hook bean is proxied (`@Transactional`, AOP): `IllegalArgumentException` → 400, `SecurityException` and Spring Security's `AccessDeniedException` → 403.
+
 ```java
 @FlashBeforeCreate
 public void validate(Object entity, HttpServletRequest request) {
