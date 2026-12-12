@@ -4,6 +4,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
@@ -11,6 +12,7 @@ import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.stereotype.Component;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,7 +50,8 @@ public class HookRegistry {
                 continue;
             }
 
-            Class<?> beanClass = bean.getClass();
+            // annotations live on the user class, not on the proxy Spring may wrap it in
+            Class<?> beanClass = AopUtils.getTargetClass(bean);
             for (Method method : beanClass.getDeclaredMethods()) {
                 registerIfAnnotated(bean, method, FlashBeforeCreate.class);
                 registerIfAnnotated(bean, method, FlashAfterCreate.class);
@@ -82,11 +85,16 @@ public class HookRegistry {
             return;
         }
 
-        method.setAccessible(true);
+        Method invocable = AopUtils.selectInvocableMethod(method, bean.getClass());
+        invocable.setAccessible(true);
         EntityHook hook = (entity, request) -> {
             try {
-                method.invoke(bean, entity, request);
-            } catch (Exception e) {
+                invocable.invoke(bean, entity, request);
+            } catch (InvocationTargetException e) {
+                // keep the hook's own exception: it decides the HTTP status
+                if (e.getCause() instanceof RuntimeException cause) throw cause;
+                throw new HookExecutionException("Hook execution failed: " + method.getName(), e.getCause());
+            } catch (IllegalAccessException e) {
                 throw new HookExecutionException("Hook execution failed: " + method.getName(), e);
             }
         };
@@ -107,8 +115,10 @@ public class HookRegistry {
         for (EntityHook hook : hookList) {
             try {
                 hook.execute(entity, request);
+            } catch (RuntimeException e) {
+                logger.debug("Hook {} rejected the operation: {}", hookType.getSimpleName(), e.getMessage());
+                throw e;
             } catch (Exception e) {
-                logger.error("Hook execution failed for {}: {}", hookType.getSimpleName(), e.getMessage(), e);
                 throw new HookExecutionException("Hook execution failed for " + hookType.getSimpleName(), e);
             }
         }

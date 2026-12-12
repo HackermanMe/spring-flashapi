@@ -5,6 +5,9 @@ import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -26,6 +29,9 @@ public final class WebhookDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookDispatcher.class);
 
+    // Spring's builder registers the date and Java 8 modules found on the classpath
+    private final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json()
+            .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
     private final List<String> urls;
     private final int maxRetries;
     private final Duration timeout;
@@ -70,7 +76,7 @@ public final class WebhookDispatcher {
     private void deliver(String url, WebhookEvent payload) {
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             try {
-                String body = toJson(payload);
+                String body = mapper.writeValueAsString(payload);
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(url))
                         .timeout(timeout)
@@ -131,29 +137,4 @@ public final class WebhookDispatcher {
         }
     }
 
-    private String toJson(WebhookEvent payload) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("{\"event\":\"").append(escape(payload.event())).append("\"");
-        sb.append(",\"entity\":\"").append(escape(payload.entity())).append("\"");
-        sb.append(",\"entityId\":\"").append(escape(payload.entityId())).append("\"");
-        sb.append(",\"timestamp\":\"").append(payload.timestamp().toString()).append("\"");
-        sb.append(",\"data\":{");
-        sb.append(payload.data().entrySet().stream()
-                .map(e -> "\"" + escape(e.getKey()) + "\":" + valueToJson(e.getValue()))
-                .collect(Collectors.joining(",")));
-        sb.append("}}");
-        return sb.toString();
-    }
-
-    private String valueToJson(Object value) {
-        if (value == null) return "null";
-        if (value instanceof Number || value instanceof Boolean) return value.toString();
-        return "\"" + escape(value.toString()) + "\"";
-    }
-
-    private String escape(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
-    }
 }

@@ -45,42 +45,59 @@ public final class CounterRegistry {
         return bySource.containsKey(sourceEntity);
     }
 
+    /** The records currently counting this source, to compare after it has been changed. */
+    public Map<CounterDescriptor, Object> targetsOf(Class<?> sourceEntity, Object sourceInstance) {
+        Map<CounterDescriptor, Object> targets = new HashMap<>();
+        for (CounterDescriptor counter : bySource.getOrDefault(sourceEntity, List.of())) {
+            targets.put(counter, targetId(counter, sourceInstance));
+        }
+        return targets;
+    }
+
+    /** Moves the count when an update has pointed the source at another record. */
+    public void onSourceUpdated(Class<?> sourceEntity, Object sourceInstance, Map<CounterDescriptor, Object> before) {
+        targetsOf(sourceEntity, sourceInstance).forEach((counter, after) -> {
+            Object previous = before.get(counter);
+            if (Objects.equals(previous, after)) return;
+            add(counter, previous, -1);
+            add(counter, after, 1);
+        });
+    }
+
     private void updateCounters(Class<?> sourceEntity, Object sourceInstance, int delta) {
-        List<CounterDescriptor> counters = bySource.get(sourceEntity);
-        if (counters == null) return;
+        for (CounterDescriptor counter : bySource.getOrDefault(sourceEntity, List.of())) {
+            add(counter, targetId(counter, sourceInstance), delta);
+        }
+    }
 
-        for (CounterDescriptor counter : counters) {
-            try {
-                Object relatedEntity = counter.relationJavaField().get(sourceInstance);
-                if (relatedEntity == null) continue;
+    private Object targetId(CounterDescriptor counter, Object sourceInstance) {
+        try {
+            Object related = counter.relationJavaField().get(sourceInstance);
+            return related == null ? null : extractId(related);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot read relation " + counter.relationJavaField().getName(), e);
+        }
+    }
 
-                Object targetId = extractId(relatedEntity);
-                if (targetId == null) continue;
+    private void add(CounterDescriptor counter, Object targetId, int delta) {
+        if (targetId == null) return;
+        var type = entityManager.getMetamodel().entity(counter.targetEntity());
+        String idName = type.getId(type.getIdType().getJavaType()).getName();
+        String jpql = "UPDATE " + type.getName()
+                + " e SET e." + counter.counterFieldName()
+                + " = e." + counter.counterFieldName() + " + :delta"
+                + " WHERE e." + idName + " = :id";
 
-                String jpql = "UPDATE " + counter.targetEntity().getSimpleName()
-                        + " e SET e." + counter.counterFieldName()
-                        + " = e." + counter.counterFieldName() + " + :delta"
-                        + " WHERE e.id = :id";
+        int updated = entityManager.createQuery(jpql)
+                .setParameter("delta", delta)
+                .setParameter("id", targetId)
+                .executeUpdate();
 
-                int updated = entityManager.createQuery(jpql)
-                        .setParameter("delta", delta)
-                        .setParameter("id", targetId)
-                        .executeUpdate();
-
-                if (updated > 0) {
-                    // Evict the target entity from persistence context so the stale
-                    // cached value doesn't overwrite our atomic JPQL update on flush
-                    Object managed = entityManager.find(counter.targetEntity(), targetId);
-                    if (managed != null) {
-                        entityManager.refresh(managed);
-                    }
-                    log.debug("FlashAPI: counter {}.{} {} by {} for id={}",
-                            counter.targetEntity().getSimpleName(), counter.counterFieldName(),
-                            delta > 0 ? "incremented" : "decremented", Math.abs(delta), targetId);
-                }
-            } catch (IllegalAccessException e) {
-                log.warn("FlashAPI: failed to update counter {}.{}: {}",
-                        counter.targetEntity().getSimpleName(), counter.counterFieldName(), e.getMessage());
+        if (updated > 0) {
+            // refresh so that a stale copy in the persistence context does not overwrite the update
+            Object managed = entityManager.find(counter.targetEntity(), targetId);
+            if (managed != null) {
+                entityManager.refresh(managed);
             }
         }
     }

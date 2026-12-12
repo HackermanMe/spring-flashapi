@@ -23,6 +23,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -97,6 +99,34 @@ public class GenericCrudService {
         if (eventType == null) return;
         Map<String, Object> data = serialize(meta, entity);
         broadcaster.broadcast(meta.entityName(), eventType, data);
+    }
+
+    private void publish(EntityMetadata meta, String event, Object entity) {
+        afterCommit(() -> {
+            webhookDispatcher.dispatch(meta, event, entity);
+            broadcastEvent(meta, event, entity);
+        });
+    }
+
+    /** Outside listeners must never hear about a change that is then rolled back. */
+    private void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        String tenant = TenantContext.get();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                String previous = TenantContext.get();
+                TenantContext.set(tenant);
+                try {
+                    action.run();
+                } finally {
+                    TenantContext.set(previous);
+                }
+            }
+        });
     }
 
     private void recordMetric(String entityName, String operation) {
@@ -216,8 +246,7 @@ public class GenericCrudService {
 
         updateCounters(meta, instance, true);
         auditService.logCreate(meta, instance);
-        webhookDispatcher.dispatch(meta, "CREATE", instance);
-        broadcastEvent(meta, "CREATE", instance);
+        publish(meta, "CREATE", instance);
         recordMetric(meta.entityName(), "CREATE");
         return instance;
     }
@@ -237,6 +266,8 @@ public class GenericCrudService {
         Map<String, Object> mutableUpdateData = new HashMap<>(data);
         stripCurrentUserField(meta, mutableUpdateData);
         if (meta.isMultiTenant()) mutableUpdateData.remove(meta.tenantField());
+        boolean counted = counterRegistry != null && counterRegistry.hasCountersFor(meta.entityClass());
+        var countedTargets = counted ? counterRegistry.targetsOf(meta.entityClass(), instance) : null;
         applyFields(instance, meta.updatableFields(), mutableUpdateData, meta);
         fillAuditFields(instance, false);
 
@@ -247,6 +278,7 @@ public class GenericCrudService {
         entityManager.flush();
 
         hookRegistry.invokeHooks(FlashAfterUpdate.class, merged, request);
+        if (counted) counterRegistry.onSourceUpdated(meta.entityClass(), merged, countedTargets);
 
         if (meta.auditTrackFields()) {
             auditService.logUpdate(meta, wrapSnapshot(meta, beforeSnapshot), merged);
@@ -254,8 +286,7 @@ public class GenericCrudService {
             auditService.logUpdate(meta, null, merged);
         }
 
-        webhookDispatcher.dispatch(meta, "UPDATE", merged);
-        broadcastEvent(meta, "UPDATE", merged);
+        publish(meta, "UPDATE", merged);
         recordMetric(meta.entityName(), "UPDATE");
         return Optional.of(merged);
     }
@@ -279,8 +310,7 @@ public class GenericCrudService {
                 auditService.logDelete(meta, instance);
                 hookRegistry.invokeHooks(FlashAfterDelete.class, instance, request);
                 updateCounters(meta, instance, false);
-                webhookDispatcher.dispatch(meta, "DELETE", instance);
-                broadcastEvent(meta, "DELETE", instance);
+                publish(meta, "DELETE", instance);
                 recordMetric(meta.entityName(), "DELETE");
             }
             return deleted;
@@ -293,8 +323,7 @@ public class GenericCrudService {
         hookRegistry.invokeHooks(FlashAfterDelete.class, instance, request);
 
         updateCounters(meta, instance, false);
-        webhookDispatcher.dispatch(meta, "DELETE", instance);
-        broadcastEvent(meta, "DELETE", instance);
+        publish(meta, "DELETE", instance);
         recordMetric(meta.entityName(), "DELETE");
         return true;
     }
@@ -308,7 +337,8 @@ public class GenericCrudService {
         boolean restored = softDeleteHandler.restore(meta, extractPrimaryKey(meta, instance));
         if (restored) {
             auditService.logRestore(meta, instance, softDeleteHandler.attributeName(), deletedAt);
-            broadcastEvent(meta, "RESTORE", instance);
+            updateCounters(meta, instance, true);
+            afterCommit(() -> broadcastEvent(meta, "RESTORE", instance));
         }
         return restored;
     }

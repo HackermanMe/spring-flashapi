@@ -12,9 +12,18 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class FlashRateLimiter {
 
     private final ConcurrentHashMap<String, TokenBucket> buckets = new ConcurrentHashMap<>();
+    private volatile long lastCleanup;
 
     public boolean isAllowed(EntityMetadata meta, String clientIp) {
         if (!meta.rateLimitEnabled()) return true;
+
+        // without this, every client address ever seen stays in memory
+        long now = System.currentTimeMillis();
+        if (now - lastCleanup >= 1000) {
+            lastCleanup = now;
+            cleanup();
+        }
+
         String key = meta.path() + ":" + clientIp;
         TokenBucket bucket = buckets.computeIfAbsent(key,
                 k -> new TokenBucket(meta.rateLimitRequests(), meta.rateLimitWindow()));

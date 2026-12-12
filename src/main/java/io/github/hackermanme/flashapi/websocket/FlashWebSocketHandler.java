@@ -1,6 +1,8 @@
 package io.github.hackermanme.flashapi.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
@@ -25,7 +27,8 @@ import java.util.concurrent.CopyOnWriteArraySet;
 public class FlashWebSocketHandler extends TextWebSocketHandler implements FlashEventBroadcaster {
 
     private static final Logger log = LoggerFactory.getLogger(FlashWebSocketHandler.class);
-    private static final ObjectMapper mapper = new ObjectMapper();
+    private static final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json()
+            .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 
     /** Session attribute holding the tenant resolved during the handshake. */
     static final String TENANT_ATTRIBUTE = "flashapi.tenant";
