@@ -26,6 +26,7 @@ import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.EntityScanner;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
+import io.github.hackermanme.flashapi.security.PermissionResolver;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.service.ServiceResolver;
@@ -325,6 +326,13 @@ public class FlashAutoConfiguration {
 
     private void wirePrincipalResolver(List<EntityMetadata> entities) {
         SecurityEvaluator securityEvaluator = context.getBean(SecurityEvaluator.class);
+
+        // getIfAvailable fails on two candidates: falling back to token roles would grant too much
+        PermissionResolver permissions = context.getBeanProvider(PermissionResolver.class).getIfAvailable();
+        if (permissions != null) {
+            securityEvaluator.setPermissionResolver(permissions, properties.getPermissions().getCacheSeconds());
+            log.info("FlashAPI: custom PermissionResolver detected — role checks will use it");
+        }
 
         FlashPrincipalResolver resolver = null;
         try {

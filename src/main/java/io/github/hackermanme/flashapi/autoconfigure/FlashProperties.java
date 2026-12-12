@@ -19,6 +19,7 @@ public class FlashProperties {
     private SoftDeleteProperties softDelete = new SoftDeleteProperties();
     private ExportProperties export = new ExportProperties();
     private BulkProperties bulk = new BulkProperties();
+    private PermissionProperties permissions = new PermissionProperties();
     private RelationProperties relations = new RelationProperties();
     private OpenApiProperties openapi = new OpenApiProperties();
     private TenantProperties tenant = new TenantProperties();
@@ -44,6 +45,8 @@ public class FlashProperties {
     public ExportProperties getExport() { return export; }
     public void setExport(ExportProperties export) { this.export = export; }
 
+    public PermissionProperties getPermissions() { return permissions; }
+    public void setPermissions(PermissionProperties permissions) { this.permissions = permissions; }
     public BulkProperties getBulk() { return bulk; }
     public void setBulk(BulkProperties bulk) { this.bulk = bulk; }
 
@@ -64,6 +67,13 @@ public class FlashProperties {
 
     public WebSocketProperties getWebsocket() { return websocket; }
     public void setWebsocket(WebSocketProperties websocket) { this.websocket = websocket; }
+
+    public static class PermissionProperties {
+        private int cacheSeconds = 30;
+
+        public int getCacheSeconds() { return cacheSeconds; }
+        public void setCacheSeconds(int cacheSeconds) { this.cacheSeconds = cacheSeconds; }
+    }
 
     public static class BulkProperties {
         private int maxItems = 100;
