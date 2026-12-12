@@ -661,8 +661,7 @@ public class GenericCrudService {
 
             Field idField = findPrincipalIdField(principal.getClass());
             if (idField != null) {
-                idField.setAccessible(true);
-                return idField.get(principal);
+                return getIdViaGetter(principal, idField);
             }
 
             return auth.getClass().getMethod("getName").invoke(auth);
@@ -671,6 +670,21 @@ public class GenericCrudService {
         } catch (Exception e) {
             log.warn("FlashAPI: failed to resolve current user identity: {}", e.getMessage(), e);
             return null;
+        }
+    }
+
+    private static Object getIdViaGetter(Object entity, Field idField) throws Exception {
+        String fieldName = idField.getName();
+        String getterName = "get" + Character.toUpperCase(fieldName.charAt(0)) + fieldName.substring(1);
+        try {
+            java.lang.reflect.Method getter = entity.getClass().getMethod(getterName);
+            return getter.invoke(entity);
+        } catch (NoSuchMethodException e) {
+            idField.setAccessible(true);
+            return idField.get(entity);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            idField.setAccessible(true);
+            return idField.get(entity);
         }
     }
 

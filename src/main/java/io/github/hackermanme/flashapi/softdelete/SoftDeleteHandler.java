@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
  * Handles soft delete operations.
@@ -31,8 +32,15 @@ public class SoftDeleteHandler {
         try {
             var field = findField(meta.resolvedEntityClass(), deletedAtColumn);
             field.setAccessible(true);
-            Object timestamp = field.getType() == LocalDateTime.class
-                    ? LocalDateTime.now() : Instant.now();
+            Class<?> fieldType = field.getType();
+            Object timestamp;
+            if (fieldType == LocalDateTime.class) {
+                timestamp = LocalDateTime.now();
+            } else if (fieldType == OffsetDateTime.class) {
+                timestamp = OffsetDateTime.now();
+            } else {
+                timestamp = Instant.now();
+            }
             field.set(entity, timestamp);
             entityManager.merge(entity);
             entityManager.flush();
