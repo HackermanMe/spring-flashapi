@@ -9,6 +9,7 @@ import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
+import io.github.hackermanme.flashapi.tenant.ScopeResolver;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import io.github.hackermanme.flashapi.service.FlashCrudOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
@@ -47,6 +48,13 @@ public final class FlashRouteRegistrar {
     private final int defaultPageSize;
     private final int maxPageSize;
     private final Set<String> existingMappings;
+
+    private ScopeResolver scopeResolver;
+
+    /** Needed when an entity declares a scopeField. */
+    public void setScopeResolver(ScopeResolver scopeResolver) {
+        this.scopeResolver = scopeResolver;
+    }
 
     public FlashRouteRegistrar(RequestMappingHandlerMapping handlerMapping,
                                GenericCrudService crudService,
@@ -147,6 +155,7 @@ public final class FlashRouteRegistrar {
                 .build();
 
         var handler = new FlashEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, tenantResolver, featureGuardHandler);
+        handler.setScopeResolver(scopeResolver);
         var handleMethod = FlashEndpointHandler.class.getMethod("handle",
                 jakarta.servlet.http.HttpServletRequest.class,
                 jakarta.servlet.http.HttpServletResponse.class,
@@ -171,6 +180,7 @@ public final class FlashRouteRegistrar {
                 .build();
 
         var handler = new FlashBulkEndpointHandler(controller, handlerMethodName, rateLimiter, securityEvaluator, tenantResolver, featureGuardHandler);
+        handler.setScopeResolver(scopeResolver);
         var handleMethod = FlashBulkEndpointHandler.class.getMethod("handle",
                 jakarta.servlet.http.HttpServletRequest.class, Object.class);
 

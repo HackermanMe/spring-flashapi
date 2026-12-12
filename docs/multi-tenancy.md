@@ -375,6 +375,21 @@ Not through FlashAPI's generated endpoints. The tenant context is always enforce
 
 `@FlashMultiTenant` is row-level isolation (discriminator column). For schema-level or database-level isolation, use Spring's `AbstractRoutingDataSource` and exclude FlashAPI from tenant handling — let the datasource routing handle it.
 
+## Data scope inside a tenant
+
+Branches, sites or regions: declare the column and users only see and write their own values.
+
+```java
+@FlashEntity(tenantField = "tenantId", scopeField = "siteId")
+public class Visit { ... private String siteId; }
+```
+
+By default the allowed values come from the `data_scopes` token claim (`flashapi.scope.claim`): a list, a single value, or `*` for all. No claim means no access. To get them elsewhere, declare a `ScopeResolver` bean returning `Scopes.of(...)`, `Scopes.all()` or `Scopes.none()`.
+
+- Lists, exports, filters, `expand` and WebSocket events only show records in scope; a record outside it answers `404`.
+- Creating or moving a record outside the scope answers `403`. With a single allowed value, a new record gets it automatically.
+- Not covered: custom `FlashCrudOperations` services (check `ScopeContext.get()` yourself), dashboard totals and plan limits, which count the whole tenant.
+
 ## Taking the tenant from the token
 
 With OAuth2 or OpenID Connect, let the token name the tenant. Request headers are then ignored:

@@ -142,6 +142,13 @@ public final class EntityScanner {
             }
         }
 
+        String scopeField = annotation.scopeField().isEmpty() ? null : annotation.scopeField();
+        if (scopeField != null && immutableFields.stream()
+                .noneMatch(f -> f.name().equals(scopeField) && !relationsByName.containsKey(scopeField))) {
+            throw new IllegalStateException("@FlashEntity(scopeField) on " + clazz.getName()
+                    + " must name a plain column of the entity, got '" + scopeField + "'");
+        }
+
         String lookupFieldName = annotation.lookupField().isEmpty() ? null : annotation.lookupField();
         Class<?> lookupFieldType = null;
         if (lookupFieldName != null) {
@@ -230,7 +237,7 @@ public final class EntityScanner {
                 annotation.softDelete(), auditEnabled, auditTrackFields,
                 annotation.cache(), annotation.cacheTtl(),
                 annotation.rateLimit(), annotation.rateLimitRequests(), annotation.rateLimitWindow(),
-                tenantField, lookupFieldName, lookupFieldType,
+                tenantField, scopeField, lookupFieldName, lookupFieldType,
                 ops, immutableFields, fieldsByName,
                 creatableFields, updatableFields, visibleFields, exportableFields, pkField,
                 immutableRelations, relationsByName,

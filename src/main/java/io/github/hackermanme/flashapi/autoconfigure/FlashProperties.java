@@ -20,6 +20,7 @@ public class FlashProperties {
     private ExportProperties export = new ExportProperties();
     private BulkProperties bulk = new BulkProperties();
     private PermissionProperties permissions = new PermissionProperties();
+    private ScopeProperties scope = new ScopeProperties();
     private RelationProperties relations = new RelationProperties();
     private OpenApiProperties openapi = new OpenApiProperties();
     private TenantProperties tenant = new TenantProperties();
@@ -45,6 +46,8 @@ public class FlashProperties {
     public ExportProperties getExport() { return export; }
     public void setExport(ExportProperties export) { this.export = export; }
 
+    public ScopeProperties getScope() { return scope; }
+    public void setScope(ScopeProperties scope) { this.scope = scope; }
     public PermissionProperties getPermissions() { return permissions; }
     public void setPermissions(PermissionProperties permissions) { this.permissions = permissions; }
     public BulkProperties getBulk() { return bulk; }
@@ -67,6 +70,13 @@ public class FlashProperties {
 
     public WebSocketProperties getWebsocket() { return websocket; }
     public void setWebsocket(WebSocketProperties websocket) { this.websocket = websocket; }
+
+    public static class ScopeProperties {
+        private String claim = "data_scopes";
+
+        public String getClaim() { return claim; }
+        public void setClaim(String claim) { this.claim = claim; }
+    }
 
     public static class PermissionProperties {
         private int cacheSeconds = 30;

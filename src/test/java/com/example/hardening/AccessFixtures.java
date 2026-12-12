@@ -3,9 +3,13 @@ package com.example.hardening;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.ManyToOne;
+
+import java.time.Instant;
 
 final class AccessFixtures {
 
@@ -29,6 +33,27 @@ final class AccessFixtures {
         @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
         private Long id;
         private String label;
+    }
+
+    /** Partitioned by site below the tenant; cached to prove the cache honours the scope. */
+    @Entity(name = "Visit")
+    @FlashEntity(scopeField = "siteId", softDelete = true, audit = true, cache = true)
+    public static class Visit {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String label;
+        private String siteId;
+        private Instant deletedAt;
+    }
+
+    @Entity(name = "VisitNote")
+    @FlashEntity
+    public static class VisitNote {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String text;
+        @ManyToOne(fetch = FetchType.LAZY)
+        private Visit visit;
     }
 
     /** One permission per operation. */

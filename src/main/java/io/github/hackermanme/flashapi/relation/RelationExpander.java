@@ -42,8 +42,9 @@ public final class RelationExpander {
     }
 
     private boolean inCurrentTenant(EntityMetadata target, Object item) {
-        if (target == null || !target.isMultiTenant()) return true;
-        return TenantContext.get() != null && tenantHandler.belongsToCurrentTenant(target, item);
+        if (target == null || !target.isPartitioned()) return true;
+        if (target.isMultiTenant() && TenantContext.get() == null) return false;
+        return tenantHandler.belongsToCurrentTenant(target, item);
     }
 
     public void setMetadataRegistry(List<EntityMetadata> entities) {

@@ -23,6 +23,7 @@ public record EntityMetadata(
         int rateLimitRequests,
         int rateLimitWindow,
         String tenantField,
+        String scopeField,
         String lookupFieldName,
         Class<?> lookupFieldType,
         Set<CrudOperation> allowedOperations,
@@ -60,6 +61,15 @@ public record EntityMetadata(
 
     public boolean isMultiTenant() {
         return tenantField != null;
+    }
+
+    public boolean isScoped() {
+        return scopeField != null;
+    }
+
+    /** Whether some users may see only part of the records: tenant or data scope. */
+    public boolean isPartitioned() {
+        return isMultiTenant() || isScoped();
     }
 
     public boolean hasCustomLookupField() {

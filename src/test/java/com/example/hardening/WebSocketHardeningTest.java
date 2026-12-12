@@ -1,7 +1,11 @@
 package com.example.hardening;
 
+import io.github.hackermanme.flashapi.tenant.ScopeResolver;
+import io.github.hackermanme.flashapi.tenant.Scopes;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
@@ -21,9 +25,20 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest(classes = ConsumerApp.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+@SpringBootTest(classes = {ConsumerApp.class, WebSocketHardeningTest.Sites.class}, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.datasource.url=jdbc:h2:mem:hardeningws;DB_CLOSE_DELAY=-1")
 class WebSocketHardeningTest {
+
+    @TestConfiguration
+    static class Sites {
+        @Bean
+        ScopeResolver sites() {
+            return request -> {
+                String site = request.getHeader("X-Site");
+                return site == null ? Scopes.none() : Scopes.of(site);
+            };
+        }
+    }
 
     private static final String BOSS = "Basic " + Base64.getEncoder().encodeToString("boss:pw".getBytes());
 
@@ -83,6 +98,25 @@ class WebSocketHardeningTest {
         assertThat(a).anyMatch(m -> m.contains("ws-doc"));
         assertThat(b).noneMatch(m -> m.contains("ws-doc"));
         assertThat(none).noneMatch(m -> m.contains("ws-doc"));
+    }
+
+    @Test
+    void scopedEventsStayInsideTheirScope() throws Exception {
+        WebSocketHttpHeaders north = new WebSocketHttpHeaders();
+        north.add("X-Site", "north");
+        WebSocketHttpHeaders south = new WebSocketHttpHeaders();
+        south.add("X-Site", "south");
+        List<String> n = subscribe(north);
+        List<String> s = subscribe(south);
+        List<String> none = subscribe(new WebSocketHttpHeaders());
+        Thread.sleep(300);
+
+        post("/api/visits", "{\"label\":\"ws-visit\"}", "X-Site", "north");
+        Thread.sleep(700);
+
+        assertThat(n).anyMatch(m -> m.contains("ws-visit"));
+        assertThat(s).noneMatch(m -> m.contains("ws-visit"));
+        assertThat(none).noneMatch(m -> m.contains("ws-visit"));
     }
 
     @Test

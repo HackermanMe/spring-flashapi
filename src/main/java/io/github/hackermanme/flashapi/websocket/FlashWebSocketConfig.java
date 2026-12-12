@@ -1,6 +1,7 @@
 package io.github.hackermanme.flashapi.websocket;
 
 import io.github.hackermanme.flashapi.autoconfigure.FlashProperties;
+import io.github.hackermanme.flashapi.tenant.ScopeResolver;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,9 +35,13 @@ public class FlashWebSocketConfig implements WebSocketConfigurer {
 
     private final ObjectProvider<TenantResolver> tenantResolver;
 
-    public FlashWebSocketConfig(FlashProperties properties, ObjectProvider<TenantResolver> tenantResolver) {
+    private final ObjectProvider<ScopeResolver> scopeResolver;
+
+    public FlashWebSocketConfig(FlashProperties properties, ObjectProvider<TenantResolver> tenantResolver,
+                                ObjectProvider<ScopeResolver> scopeResolver) {
         this.properties = properties;
         this.tenantResolver = tenantResolver;
+        this.scopeResolver = scopeResolver;
         log.info("FlashAPI: WebSocket enabled at {}/ws", properties.getBasePath());
     }
 
@@ -60,6 +65,10 @@ public class FlashWebSocketConfig implements WebSocketConfigurer {
                 if (resolver != null && request instanceof ServletServerHttpRequest servlet) {
                     String tenant = resolver.resolve(servlet.getServletRequest());
                     if (tenant != null) attributes.put(FlashWebSocketHandler.TENANT_ATTRIBUTE, tenant);
+                }
+                ScopeResolver scopes = scopeResolver.getIfAvailable();
+                if (scopes != null && request instanceof ServletServerHttpRequest servlet) {
+                    attributes.put(FlashWebSocketHandler.SCOPES_ATTRIBUTE, scopes.resolve(servlet.getServletRequest()));
                 }
                 return true;
             }
