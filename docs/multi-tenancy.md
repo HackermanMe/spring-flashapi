@@ -230,7 +230,7 @@ If a request reaches a `@FlashMultiTenant` entity without a tenant header:
 
 ```json
 HTTP 400 Bad Request
-{"error": "Tenant context required"}
+{"status": 400, "code": "TENANT_REQUIRED", "detail": "Tenant context required"}
 ```
 
 Non-multi-tenant entities are unaffected — they don't require the header.

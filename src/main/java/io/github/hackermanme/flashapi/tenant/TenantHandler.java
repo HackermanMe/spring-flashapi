@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.tenant;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.From;
@@ -77,7 +79,7 @@ public final class TenantHandler {
 
     private static void requireInScope(String field, Scopes scopes, Object value) {
         if (!scopes.allows(value)) {
-            throw new ScopeException("Not allowed outside your data scope: " + field);
+            throw new FlashApiException(ErrorCode.OUTSIDE_SCOPE, field);
         }
     }
 

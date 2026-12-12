@@ -73,7 +73,7 @@ class ExportPdfTest {
                 @Override public String id() { return "journal"; }
                 @Override public String title() { return "Journal"; }
                 @Override public String permission() { return "permitAll"; }
-                @Override public Set<String> filters() { return Set.of("rows"); }
+                @Override public Set<String> filters() { return Set.of("rows", "note"); }
                 @Override public long count(Map<String, String> filters) { return size(filters); }
 
                 @Override
@@ -99,7 +99,7 @@ class ExportPdfTest {
     @Autowired MockMvc mvc;
 
     private byte[] file(String url, String tenant, Locale locale) throws Exception {
-        return mvc.perform(get(url).header("X-Tenant-Id", tenant).locale(locale))
+        return mvc.perform(get(java.net.URI.create(url)).header("X-Tenant-Id", tenant).locale(locale))
                 .andReturn().getResponse().getContentAsByteArray();
     }
 
@@ -121,6 +121,11 @@ class ExportPdfTest {
                 .doesNotContain("Acme");
         assertThat(pdf("/api/exports/journal?format=pdf&rows=2", "other", Locale.US))
                 .contains("Generated on", "Filters: rows = 2", "amount", "1,234.50", "3/31/26", "Yes", "2,469.00");
+    }
+
+    @Test
+    void filtersArePrintedAsTheyWereSent() throws Exception {
+        assertThat(pdf("/api/exports/journal?format=pdf&note=%7B0%7D'%7Bx'", "other", Locale.US)).contains("note = {0}'{x'");
     }
 
     @Test

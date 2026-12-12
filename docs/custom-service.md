@@ -225,15 +225,15 @@ Two beans of the same type stop the application at startup rather than being ign
 
 ## Error Handling in Custom Services
 
-When your service throws an exception, `FlashExceptionHandler` catches it and returns a JSON error response:
+What your service throws becomes a problem response (see [error-handling.md](error-handling.md) for the format):
 
-| Exception Type | HTTP Status | Response |
-|----------------|-------------|----------|
-| `IllegalArgumentException` | 400 Bad Request | `{"error": "message"}` |
-| `IllegalStateException` | 409 Conflict | `{"error": "message"}` |
-| `jakarta.persistence.EntityNotFoundException` | 404 Not Found | `{"error": "message"}` |
-| `org.springframework.security.access.AccessDeniedException` | 403 Forbidden | `{"error": "message"}` |
-| Any other `RuntimeException` | 500 Internal Server Error | `{"error": "Internal server error"}` |
+| Exception Type | HTTP Status | `code` |
+|----------------|-------------|--------|
+| `IllegalArgumentException` | 400 Bad Request | `INVALID_REQUEST`, with your message |
+| `FlashApiException` | Depends on the code | The `ErrorCode` you give |
+| `jakarta.persistence.EntityNotFoundException` | 404 Not Found | `NOT_FOUND`, with your message |
+| `org.springframework.security.access.AccessDeniedException` | 403 Forbidden | `ACCESS_DENIED` |
+| Any other `RuntimeException` | 500 Internal Server Error | `INTERNAL_ERROR`, the cause is only in the log |
 
 ### Custom exceptions
 
@@ -253,7 +253,7 @@ Response:
 
 ```json
 HTTP 400 Bad Request
-{"error": "productId is required"}
+{"status": 400, "code": "INVALID_REQUEST", "detail": "productId is required", ...}
 ```
 
 ---

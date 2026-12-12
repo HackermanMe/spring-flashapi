@@ -1,13 +1,13 @@
 package io.github.hackermanme.flashapi.dataimport;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.service.ValueConverter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.temporal.Temporal;
-import java.util.Arrays;
 import java.util.Locale;
 
 import static org.springframework.util.ClassUtils.resolvePrimitiveIfNecessary;
@@ -37,11 +37,7 @@ final class Cells {
         text = text.trim();
         if (text.isEmpty()) return null;
         if (type == Boolean.class) return bool(text);
-        try {
-            return ValueConverter.convert(text, type);
-        } catch (RuntimeException e) {
-            throw new IllegalArgumentException(expected(type));
-        }
+        return ValueConverter.convert(text, type);
     }
 
     /** Excel translates booleans when it saves a CSV file: French is the other language of this library. */
@@ -49,20 +45,7 @@ final class Cells {
         return switch (text.toLowerCase(Locale.ROOT)) {
             case "true", "vrai", "1" -> true;
             case "false", "faux", "0" -> false;
-            default -> throw new IllegalArgumentException("Expected true or false");
+            default -> throw new FlashApiException(ErrorCode.INVALID_BOOLEAN);
         };
-    }
-
-    private static String expected(Class<?> type) {
-        if (type.isEnum()) {
-            return "Expected one of " + String.join(", ",
-                    Arrays.stream(type.getEnumConstants()).map(value -> ((Enum<?>) value).name()).toList());
-        }
-        if (type == LocalDate.class) return "Expected a date like 2026-03-31";
-        if (type == LocalTime.class) return "Expected a time like 08:15";
-        if (type == LocalDateTime.class) return "Expected a date and time like 2026-03-31T08:15";
-        if (Temporal.class.isAssignableFrom(type)) return "Expected a date and time like 2026-03-31T08:15:00Z";
-        if (Number.class.isAssignableFrom(type)) return "Expected a number like 1234.5";
-        return "Invalid value";
     }
 }

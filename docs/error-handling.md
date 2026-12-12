@@ -1,142 +1,113 @@
 # Error Handling
 
-FlashAPI translates common exceptions into proper HTTP status codes with readable error messages.
-
-## Error Response Format
-
-All errors follow this structure:
+Every error FlashAPI sends is a problem document ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)), served as `application/problem+json`:
 
 ```json
 {
-  "status": 400,
-  "error": "Human-readable error message"
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "Product not found",
+  "instance": "/api/products/99",
+  "code": "NOT_FOUND",
+  "error": "Product not found"
 }
 ```
 
-Some errors include additional context:
+| Member | Use it to |
+|--------|-----------|
+| `code` | Decide what to do. It never changes |
+| `detail` | Show something to the user. It is written in their language |
+| `details` | Point at the refused fields: `[{ "field": "price", "message": "must be greater than 0" }]` |
+| `error` | Same text as `detail`, kept for clients written before 4.0. Deprecated |
 
-```json
-{
-  "status": 400,
-  "error": "Validation failed",
-  "details": [
-    { "field": "price", "message": "must be greater than 0" }
-  ]
-}
+Some codes add a member: `limit` and `entity` (`RECORD_LIMIT_EXCEEDED`), `retryAfter` (`RATE_LIMITED`).
+
+SQL, class names and stack traces are never sent: they go to the server log.
+
+## Codes
+
+| Status | Codes |
+|--------|-------|
+| 400 | `INVALID_REQUEST`, `MALFORMED_BODY`, `VALIDATION_FAILED`, `TENANT_REQUIRED`, `FEATURE_DISABLED` |
+| 400, a value cannot be read | `INVALID_NUMBER`, `INVALID_BOOLEAN`, `INVALID_DATE`, `INVALID_TIME`, `INVALID_DATE_TIME`, `INVALID_INSTANT`, `INVALID_CHOICE`, `INVALID_VALUE` |
+| 400, a parameter is wrong | `INVALID_PARAMETER`, `UNKNOWN_FILTER`, `UNSUPPORTED_FILTER`, `UNSUPPORTED_SORT`, `UNKNOWN_REFERENCE`, `LIST_EXPECTED`, `IDENTIFIER_REQUIRED`, `FORMAT_UNAVAILABLE` |
+| 400, an imported file cannot be used | `FILE_MISSING`, `FILE_NOT_UTF8`, `FILE_UNREADABLE`, `HEADER_MISSING`, `UNKNOWN_COLUMN`, `DUPLICATE_COLUMN`, `UNNAMED_COLUMN` |
+| 401 | `AUTHENTICATION_REQUIRED` |
+| 403 | `ACCESS_DENIED`, `NOT_OWNER`, `OWNER_NOT_ASSIGNABLE`, `OUTSIDE_SCOPE`, `RECORD_LIMIT_EXCEEDED` |
+| 404 | `NOT_FOUND` |
+| 405 | `OPERATION_NOT_ALLOWED` |
+| 409 | `DUPLICATE_VALUE`, `REFERENCE_CONFLICT`, `VALUE_REQUIRED`, `DATA_CONFLICT`, `CONCURRENT_UPDATE`, `EXPORT_NOT_READY`, `EXPORT_FAILED`, `EXPORT_INTERRUPTED`, `IDEMPOTENCY_IN_PROGRESS` |
+| 413 | `TOO_MANY_ITEMS`, `TOO_MANY_ROWS`, `BODY_TOO_LARGE` |
+| 422 | `IDEMPOTENCY_CONFLICT` |
+| 429 | `RATE_LIMITED`, `TOO_MANY_EXPORTS` |
+| 500 | `INTERNAL_ERROR` |
+
+Bulk responses and import reports use the same codes, one per refused item.
+
+## Texts and languages
+
+The language is the one of the request (`Accept-Language`, or your `LocaleResolver`). English and French are built in; other languages get English.
+
+When a request names no language, Spring uses the one of the server. Set `spring.web.locale=en` to choose it yourself.
+
+To change a text or add a language, use the name of the code in your own message files:
+
+```properties
+# src/main/resources/messages_es.properties
+flashapi.error.NOT_FOUND={0} no encontrado
+flashapi.error.AUTHENTICATION_REQUIRED=Inicie sesión
 ```
 
-## HTTP Status Codes
+The arguments are the ones of the built-in text, in `flashapi/errors.properties` inside the library. Spring Boot reads your files only if a `messages.properties` exists, even an empty one.
 
-| Status | Exception | Meaning |
-|--------|-----------|---------|
-| **400** | `IllegalArgumentException` | Invalid request parameter |
-| **400** | `HttpMessageNotReadableException` | Malformed JSON body |
-| **400** | `MethodArgumentNotValidException` | Bean validation failed (`@Valid`) |
-| **400** | `ConstraintViolationException` | JSR-303 validation failed |
-| **403** | `RecordLimitExceededException` | Entity limit reached (see Feature Guard) |
-| **404** | `EntityNotFoundException` | Entity not found by ID |
-| **409** | `DataIntegrityViolationException` | Constraint violation (unique, FK, not-null) |
-| **413** | `BulkLimitExceededException` | Bulk operation too large |
-| **500** | Generic `Exception` | Unhandled server error |
+## Validation
 
-## Constraint Violations (409 Conflict)
-
-FlashAPI detects common database constraint violations and returns readable messages:
-
-| Constraint Type | Message |
-|----------------|---------|
-| Unique constraint | `"Duplicate value violates unique constraint"` |
-| Foreign key violation | `"Referenced entity does not exist or is in use"` |
-| Not-null constraint | `"Required field cannot be null"` |
-
-Example:
-
-```bash
-POST /api/products
-{ "name": "Duplicate" }  # name has unique constraint
-
-HTTP 409 Conflict
-{
-  "status": 409,
-  "error": "Duplicate value violates unique constraint"
-}
-```
-
-## Bean Validation
-
-Use JSR-303 annotations on your entity:
+Annotate the entity, the refused fields are named:
 
 ```java
-@Entity
-@FlashEntity
-public class Product {
-    @NotNull
-    @Min(0)
-    private BigDecimal price;
-}
+@NotNull
+@Min(0)
+private BigDecimal price;
 ```
 
-Invalid input returns 400 with field details:
-
-```bash
-POST /api/products
-{ "name": "Phone", "price": -10 }
-
-HTTP 400 Bad Request
+```json
 {
   "status": 400,
-  "error": "Validation failed",
+  "code": "VALIDATION_FAILED",
+  "detail": "Validation failed",
   "details": [
     { "field": "price", "message": "must be greater than or equal to 0" }
   ]
 }
 ```
 
-## Entity Not Found (404)
+## Errors from your own code
 
-GET, PUT, or DELETE on a non-existent ID returns 404:
+What your hooks and services throw is translated too:
 
-```bash
-GET /api/products/999999
+| You throw | Client receives |
+|-----------|-----------------|
+| `IllegalArgumentException` | 400 `INVALID_REQUEST`, with your message |
+| `SecurityException` | 403 `ACCESS_DENIED`, with your message |
+| `EntityNotFoundException` | 404 `NOT_FOUND`, with your message |
+| `new FlashApiException(ErrorCode.…, args)` | The code you chose, with its text |
+| Anything else | 500 `INTERNAL_ERROR`, the cause is in the log |
 
-HTTP 404 Not Found
-{
-  "status": 404,
-  "error": "Entity not found"
-}
-```
+An error cancels the transaction: nothing is half written.
 
-## Malformed JSON (400)
-
-Invalid JSON syntax returns 400 with parse details:
-
-```bash
-POST /api/products
-{ invalid json }
-
-HTTP 400 Bad Request
-{
-  "status": 400,
-  "error": "Unexpected character 'i' at position 2"
-}
-```
-
-## Transaction Rollback
-
-All errors during CRUD operations automatically rollback the transaction. No partial writes occur.
-
-## Custom Error Handling
-
-To add custom error handling, register a `@RestControllerAdvice`:
+For your own exceptions and codes, register a `@RestControllerAdvice` that runs before FlashAPI's:
 
 ```java
 @RestControllerAdvice
-@Order(Ordered.HIGHEST_PRECEDENCE)  // Run before FlashAPI's handler
-public class CustomErrorHandler {
-    @ExceptionHandler(MyCustomException.class)
-    public ResponseEntity<?> handleCustom(MyCustomException ex) {
-        return ResponseEntity.status(422)
-            .body(Map.of("status", 422, "error", ex.getMessage()));
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class StockErrors {
+
+    @ExceptionHandler(OutOfStockException.class)
+    ProblemDetail outOfStock(OutOfStockException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+        problem.setProperty("code", "OUT_OF_STOCK");
+        return problem;
     }
 }
 ```

@@ -1,9 +1,11 @@
 package io.github.hackermanme.flashapi.controller;
 
+import io.github.hackermanme.flashapi.bulk.BulkResult;
 import io.github.hackermanme.flashapi.bulk.BulkHandler;
 import io.github.hackermanme.flashapi.bulk.BulkResponse;
 import io.github.hackermanme.flashapi.cache.FlashCacheManager;
-import io.github.hackermanme.flashapi.exception.OwnershipException;
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.dataimport.ImportColumn;
 import io.github.hackermanme.flashapi.dataimport.ImportDataset;
 import io.github.hackermanme.flashapi.export.ExportColumn;
@@ -78,32 +80,25 @@ public final class FlashController {
         this.maxPageSize = Math.max(1, maxPageSize);
     }
 
-    /** Null when the current user may modify this record, otherwise the response to send. */
-    public ResponseEntity<Map<String, Object>> denyUnlessOwner(Object id) {
-        return denyUnlessOwner(() -> customService != null
+    /** Refuses the request unless the current user may modify this record. */
+    void requireOwner(Object id) {
+        requireOwner(() -> customService != null
                 ? customService.findById(id).map(e -> (Object) e)
                 : crudService.findById(metadata, id));
     }
 
-    private ResponseEntity<Map<String, Object>> denyUnlessOwner(Supplier<Optional<Object>> lookup) {
-        if (!metadata.hasOwnerField() || securityEvaluator == null) return null;
-        Optional<Object> entity = lookup.get();
-        if (entity.isEmpty()) return notFound();
-        SecurityResult result = securityEvaluator.evaluateOwnership(metadata, entity.get());
-        if (result == SecurityResult.FORBIDDEN) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("error", "You can only modify your own resources", "status", 403));
+    private void requireOwner(Supplier<Optional<Object>> lookup) {
+        if (!metadata.hasOwnerField() || securityEvaluator == null) return;
+        Object entity = lookup.get().orElseThrow(this::notFound);
+        switch (securityEvaluator.evaluateOwnership(metadata, entity)) {
+            case FORBIDDEN -> throw new FlashApiException(ErrorCode.NOT_OWNER);
+            case UNAUTHENTICATED -> throw new FlashApiException(ErrorCode.AUTHENTICATION_REQUIRED);
+            case ALLOWED -> { }
         }
-        if (result == SecurityResult.UNAUTHENTICATED) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("error", "Authentication required", "status", 401));
-        }
-        return null;
     }
 
-    private ResponseEntity<Map<String, Object>> notFound() {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(Map.of("error", metadata.entityName() + " not found", "status", 404));
+    private FlashApiException notFound() {
+        return new FlashApiException(ErrorCode.NOT_FOUND, metadata.entityName());
     }
 
     /** Without this, anyone could create records in another user's name or give theirs away. */
@@ -114,7 +109,7 @@ public final class FlashController {
         if (writeService == null && owner.equals(metadata.currentUserFieldName())) return;
         for (String key : List.of(owner, owner + "Id")) {
             if (body.containsKey(key) && !securityEvaluator.mayAssignOwner(metadata, body.get(key))) {
-                throw new OwnershipException("You cannot assign a resource to another user");
+                throw new FlashApiException(ErrorCode.OWNER_NOT_ASSIGNABLE);
             }
         }
     }
@@ -146,14 +141,6 @@ public final class FlashController {
         return crudService.findById(metadata, id).isPresent();
     }
 
-    /** False when the record does not exist; throws when it belongs to someone else. */
-    private boolean mayModify(Object id) {
-        ResponseEntity<Map<String, Object>> denied = denyUnlessOwner(id);
-        if (denied == null) return true;
-        if (denied.getStatusCode() == HttpStatus.NOT_FOUND) return false;
-        throw new OwnershipException(String.valueOf(denied.getBody().get("error")));
-    }
-
     private String cacheKey(String suffix) {
         // relation filters can reach tenant data even from an entity that has no tenant itself
         String tenant = TenantContext.get();
@@ -166,7 +153,7 @@ public final class FlashController {
     @SuppressWarnings("unchecked")
     public ResponseEntity<Map<String, Object>> list(Map<String, String> params) {
         if (!metadata.isOperationAllowed(CrudOperation.LIST)) {
-            return methodNotAllowed();
+            throw methodNotAllowed();
         }
 
         Map<String, String> mutable = new HashMap<>(params);
@@ -214,7 +201,7 @@ public final class FlashController {
     @SuppressWarnings("unchecked")
     public ResponseEntity<Map<String, Object>> getById(Object id, Map<String, String> params) {
         if (!metadata.isOperationAllowed(CrudOperation.READ)) {
-            return methodNotAllowed();
+            throw methodNotAllowed();
         }
         Set<String> expandFields = parseExpand(params != null ? params.get("expand") : null);
         Set<String> selectedFields = parseFields(params != null ? params.get("fields") : null);
@@ -231,19 +218,17 @@ public final class FlashController {
                 ? customService.findById(id).map(e -> (Object) e)
                 : crudService.findById(metadata, id);
 
-        return found.map(e -> {
-            Map<String, Object> response = Map.of("data", serialize(e, expandFields, selectedFields));
-            if (expandFields.isEmpty() && selectedFields.isEmpty()) {
-                cacheManager.putInCache(metadata, cacheKey("id:" + id), response);
-            }
-            return ResponseEntity.ok(response);
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(Map.of("error", metadata.entityName() + " not found", "status", 404)));
+        Object entity = found.orElseThrow(this::notFound);
+        Map<String, Object> response = Map.of("data", serialize(entity, expandFields, selectedFields));
+        if (expandFields.isEmpty() && selectedFields.isEmpty()) {
+            cacheManager.putInCache(metadata, cacheKey("id:" + id), response);
+        }
+        return ResponseEntity.ok(response);
     }
 
     public ResponseEntity<Map<String, Object>> create(Map<String, Object> body) {
         if (!metadata.isOperationAllowed(CrudOperation.CREATE)) {
-            return methodNotAllowed();
+            throw methodNotAllowed();
         }
         Object created = createOne(body);
         cacheManager.evict(metadata);
@@ -253,56 +238,48 @@ public final class FlashController {
 
     public ResponseEntity<Map<String, Object>> update(Object id, Map<String, Object> body) {
         if (!metadata.isOperationAllowed(CrudOperation.UPDATE)) {
-            return methodNotAllowed();
+            throw methodNotAllowed();
         }
         Optional<Object> updated = updateOne(id, body);
         cacheManager.evict(metadata);
-        return updated
-                .map(e -> ResponseEntity.ok(Map.<String, Object>of("data", serialize(e, Set.of(), Set.of()))))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(Map.of("error", metadata.entityName() + " not found", "status", 404)));
+        return ResponseEntity.ok(Map.of("data",
+                serialize(updated.orElseThrow(this::notFound), Set.of(), Set.of())));
     }
 
     public ResponseEntity<?> delete(Object id) {
         if (!metadata.isOperationAllowed(CrudOperation.DELETE)) {
-            return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).build();
+            throw methodNotAllowed();
         }
         boolean deleted = deleteOne(id);
         cacheManager.evict(metadata);
-        return deleted
-                ? ResponseEntity.noContent().build()
-                : ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(Map.of("error", metadata.entityName() + " not found", "status", 404));
+        if (!deleted) throw notFound();
+        return ResponseEntity.noContent().build();
     }
 
     public ResponseEntity<?> restore(Object id) {
         if (!metadata.softDelete()) {
-            return ResponseEntity.badRequest().build();
+            throw new FlashApiException(ErrorCode.FEATURE_DISABLED, "Restore", metadata.entityName());
         }
         if (metadata.isPartitioned() && crudService.findIncludingDeleted(metadata, id).isEmpty()) {
-            return notFound();
+            throw notFound();
         }
-        ResponseEntity<Map<String, Object>> denied =
-                denyUnlessOwner(() -> crudService.findIncludingDeleted(metadata, id));
-        if (denied != null) return denied;
+        requireOwner(() -> crudService.findIncludingDeleted(metadata, id));
         boolean restored = writeService != null
                 ? writeService.restore(id)
                 : crudService.restore(metadata, id);
         cacheManager.evict(metadata);
-        return restored
-                ? ResponseEntity.noContent().build()
-                : ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(Map.of("error", metadata.entityName() + " not found", "status", 404));
+        if (!restored) throw notFound();
+        return ResponseEntity.noContent().build();
     }
 
     public ResponseEntity<Map<String, Object>> history(Object id) {
         if (!metadata.auditEnabled()) {
-            return ResponseEntity.badRequest().build();
+            throw new FlashApiException(ErrorCode.FEATURE_DISABLED, "History", metadata.entityName());
         }
         Optional<Object> entity = crudService.findIncludingDeleted(metadata, id);
         // a purged record can no longer be checked against a tenant, and audit rows hold primary keys
         if (entity.isEmpty() && (metadata.isPartitioned() || metadata.hasCustomLookupField())) {
-            return notFound();
+            throw notFound();
         }
         Object key = entity.map(e -> crudService.extractPrimaryKey(metadata, e)).orElse(id);
         var entries = crudService.getHistory(metadata, key);
@@ -364,12 +341,9 @@ public final class FlashController {
     @SuppressWarnings("unchecked")
     public ResponseEntity<?> bulkCreate(Object body) {
         if (!metadata.isOperationAllowed(CrudOperation.CREATE)) {
-            return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).build();
+            throw methodNotAllowed();
         }
         List<Map<String, Object>> items = validateBulkBody(body);
-        if (items == null) {
-            return ResponseEntity.badRequest().build();
-        }
         BulkResponse result = bulkHandler.bulkCreate(metadata, items, this::createOne);
         cacheManager.evict(metadata);
         return ResponseEntity.status(HttpStatus.CREATED).body(formatBulkResponse(result));
@@ -378,14 +352,14 @@ public final class FlashController {
     @SuppressWarnings("unchecked")
     public ResponseEntity<?> bulkUpdate(Object body) {
         if (!metadata.isOperationAllowed(CrudOperation.UPDATE)) {
-            return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).build();
+            throw methodNotAllowed();
         }
         List<Map<String, Object>> items = validateBulkBody(body);
-        if (items == null) {
-            return ResponseEntity.badRequest().build();
-        }
         BulkResponse result = bulkHandler.bulkUpdate(metadata, items,
-                (id, data) -> mayModify(id) ? updateOne(id, data) : Optional.empty());
+                (id, data) -> {
+                    requireOwner(id);
+                    return updateOne(id, data);
+                });
         cacheManager.evict(metadata);
         return ResponseEntity.ok(formatBulkResponse(result));
     }
@@ -393,58 +367,64 @@ public final class FlashController {
     @SuppressWarnings("unchecked")
     public ResponseEntity<?> bulkDelete(Object body) {
         if (!metadata.isOperationAllowed(CrudOperation.DELETE)) {
-            return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).build();
+            throw methodNotAllowed();
         }
         if (!(body instanceof List<?> ids)) {
-            return ResponseEntity.badRequest().build();
+            throw new FlashApiException(ErrorCode.LIST_EXPECTED);
         }
         BulkResponse result = bulkHandler.bulkDelete(metadata, (List<Object>) ids,
-                id -> mayModify(id) && deleteOne(id));
+                id -> {
+                    requireOwner(id);
+                    return deleteOne(id);
+                });
         cacheManager.evict(metadata);
-        int total = result.success() + result.failed();
-        return ResponseEntity.ok(Map.of(
-                "data", List.of(),
-                "meta", Map.of("total", total, "succeeded", result.success(), "failed", result.failed())
-        ));
+        return ResponseEntity.ok(formatBulkResponse(result, List.of()));
     }
 
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> validateBulkBody(Object body) {
-        if (!(body instanceof List<?> list)) return null;
-        if (list.isEmpty()) return null;
-        if (!(list.get(0) instanceof Map)) return null;
+        if (!(body instanceof List<?> list) || list.isEmpty() || !list.stream().allMatch(Map.class::isInstance)) {
+            throw new FlashApiException(ErrorCode.LIST_EXPECTED);
+        }
         return (List<Map<String, Object>>) body;
     }
 
     private Map<String, Object> formatBulkResponse(BulkResponse result) {
-        List<Map<String, Object>> data = result.results().stream()
-                .filter(r -> r.data() != null)
-                .map(r -> r.data())
-                .toList();
-        int total = result.success() + result.failed();
-        return Map.of(
-                "data", data,
-                "meta", Map.of("total", total, "succeeded", result.success(), "failed", result.failed())
-        );
+        return formatBulkResponse(result, result.results().stream()
+                .map(BulkResult::data).filter(Objects::nonNull).toList());
+    }
+
+    private Map<String, Object> formatBulkResponse(BulkResponse result, List<Map<String, Object>> data) {
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("data", data);
+        if (result.failed() > 0) {
+            response.put("errors", result.results().stream().filter(item -> item.error() != null).map(item -> {
+                Map<String, Object> error = new LinkedHashMap<>();
+                error.put("index", item.index());
+                error.put("code", item.error().code());
+                error.put("message", item.error().message());
+                if (!item.error().details().isEmpty()) error.put("details", item.error().details());
+                return error;
+            }).toList());
+        }
+        response.put("meta", Map.of("total", result.success() + result.failed(),
+                "succeeded", result.success(), "failed", result.failed()));
+        return response;
     }
 
     /** Null when the file has been sent, otherwise the response to send. */
     public ResponseEntity<?> export(Map<String, String> params, HttpServletResponse response) throws IOException {
         if (!metadata.isOperationAllowed(CrudOperation.LIST)) {
-            return methodNotAllowed();
+            throw methodNotAllowed();
         }
 
         Map<String, String> mutable = new HashMap<>(params);
         String formatParam = mutable.remove("format");
-        ExportFormat format = ExportFormat.fromParam(formatParam);
-        if (format == null) {
-            return ResponseEntity.badRequest().body(Map.of("status", 400,
-                    "error", "Invalid or missing 'format' parameter. Supported: csv, xlsx, pdf"));
-        }
+        ExportFormat format = ExportFormat.require(formatParam);
 
         boolean reimportable = "true".equals(mutable.remove("reimportable"));
         if (reimportable && !metadata.importable()) {
-            throw new IllegalArgumentException(metadata.entityName() + " cannot be imported");
+            throw new FlashApiException(ErrorCode.FEATURE_DISABLED, "Import", metadata.entityName());
         }
         List<ExportColumn<Object>> columns = reimportable ? reimportableColumns()
                 : metadata.exportableFields().stream().map(ExportHandler::column).toList();
@@ -619,8 +599,7 @@ public final class FlashController {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private <T> ResponseEntity<T> methodNotAllowed() {
-        return (ResponseEntity<T>) ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).build();
+    private FlashApiException methodNotAllowed() {
+        return new FlashApiException(ErrorCode.OPERATION_NOT_ALLOWED, metadata.entityName());
     }
 }

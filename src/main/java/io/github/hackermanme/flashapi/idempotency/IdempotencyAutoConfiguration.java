@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.idempotency;
 
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
+import io.github.hackermanme.flashapi.exception.ProblemWriter;
+import org.springframework.context.MessageSource;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import jakarta.persistence.EntityManager;
@@ -54,13 +57,19 @@ public class IdempotencyAutoConfiguration implements WebMvcConfigurer {
     @Bean
     public IdempotencyInterceptor idempotencyInterceptor(IdempotencyService service,
                                                          ObjectProvider<TenantResolver> tenantResolver,
-                                                         EntityManager entityManager) {
-        return new IdempotencyInterceptor(service, tenantResolver, entityManager);
+                                                         EntityManager entityManager, ProblemWriter problems) {
+        return new IdempotencyInterceptor(service, tenantResolver, entityManager, problems);
     }
 
     @Bean
-    public FilterRegistrationBean<IdempotencyFilter> idempotencyFilter(IdempotencyProperties properties) {
-        var registration = new FilterRegistrationBean<>(new IdempotencyFilter(properties.getMaxBodySize()));
+    ProblemWriter flashProblemWriter(MessageSource messages, ObjectMapper json) {
+        return new ProblemWriter(new ErrorMessages(messages), json);
+    }
+
+    @Bean
+    public FilterRegistrationBean<IdempotencyFilter> idempotencyFilter(IdempotencyProperties properties,
+                                                                       ProblemWriter problems) {
+        var registration = new FilterRegistrationBean<>(new IdempotencyFilter(properties.getMaxBodySize(), problems));
         registration.setOrder(0); // after Spring Security (-100)
         return registration;
     }

@@ -1,5 +1,9 @@
 package io.github.hackermanme.flashapi.bulk;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
+import io.github.hackermanme.flashapi.service.ValueConverter;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
@@ -16,11 +20,13 @@ public final class BulkHandler {
     private static final Logger log = LoggerFactory.getLogger(BulkHandler.class);
 
     private final int maxItems;
+    private final ErrorMessages errors;
     private volatile MetricsCollector metricsCollector;
 
     // write operations are passed in, so bulk follows the same rules as single-item requests
-    public BulkHandler(int maxItems) {
+    public BulkHandler(int maxItems, ErrorMessages errors) {
         this.maxItems = maxItems;
+        this.errors = errors;
     }
 
     public void setMetricsCollector(MetricsCollector metricsCollector) {
@@ -37,7 +43,7 @@ public final class BulkHandler {
                 Object created = create.apply(items.get(i));
                 results.add(BulkResult.success(i, "created", serialize(meta, created)));
             } catch (Exception e) {
-                results.add(BulkResult.failure(i, extractMessage(e)));
+                results.add(BulkResult.failure(i, errors.explain(e)));
             }
         }
 
@@ -58,7 +64,8 @@ public final class BulkHandler {
                 Map<String, Object> item = items.get(i);
                 Object id = extractIdentifier(meta, item);
                 if (id == null) {
-                    results.add(BulkResult.failure(i, "Missing '" + identifierField + "' field"));
+                    results.add(BulkResult.failure(i, errors.explain(
+                            new FlashApiException(ErrorCode.IDENTIFIER_REQUIRED, identifierField))));
                     continue;
                 }
 
@@ -69,10 +76,10 @@ public final class BulkHandler {
                 if (updated.isPresent()) {
                     results.add(BulkResult.success(i, "updated", serialize(meta, updated.get())));
                 } else {
-                    results.add(BulkResult.failure(i, "Not found: " + id));
+                    results.add(notFound(i, meta));
                 }
             } catch (Exception e) {
-                results.add(BulkResult.failure(i, extractMessage(e)));
+                results.add(BulkResult.failure(i, errors.explain(e)));
             }
         }
 
@@ -94,10 +101,10 @@ public final class BulkHandler {
                 if (deleted) {
                     results.add(BulkResult.success(i, "deleted", Map.of(identifierField, id)));
                 } else {
-                    results.add(BulkResult.failure(i, "Not found: " + id));
+                    results.add(notFound(i, meta));
                 }
             } catch (Exception e) {
-                results.add(BulkResult.failure(i, extractMessage(e)));
+                results.add(BulkResult.failure(i, errors.explain(e)));
             }
         }
 
@@ -116,8 +123,7 @@ public final class BulkHandler {
 
     private void validateSize(List<?> items) {
         if (maxItems > 0 && items.size() > maxItems) {
-            throw new BulkLimitExceededException(
-                    "Bulk operation limited to " + maxItems + " items, got " + items.size());
+            throw new FlashApiException(ErrorCode.TOO_MANY_ITEMS, maxItems, items.size());
         }
     }
 
@@ -132,11 +138,7 @@ public final class BulkHandler {
         if (raw == null) return null;
         Class<?> type = meta.hasCustomLookupField() ? meta.lookupFieldType() : meta.idType();
         if (type.isInstance(raw)) return raw;
-        String str = raw.toString();
-        if (type == Long.class || type == long.class) return Long.parseLong(str);
-        if (type == Integer.class || type == int.class) return Integer.parseInt(str);
-        if (type == java.util.UUID.class) return java.util.UUID.fromString(str);
-        return str;
+        return ValueConverter.convert(raw.toString(), type);
     }
 
     private Map<String, Object> serialize(EntityMetadata meta, Object entity) {
@@ -151,8 +153,7 @@ public final class BulkHandler {
         return map;
     }
 
-    private String extractMessage(Exception e) {
-        Throwable cause = e.getCause() != null ? e.getCause() : e;
-        return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+    private BulkResult notFound(int index, EntityMetadata meta) {
+        return BulkResult.failure(index, errors.explain(new FlashApiException(ErrorCode.NOT_FOUND, meta.entityName())));
     }
 }

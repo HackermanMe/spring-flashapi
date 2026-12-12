@@ -2,6 +2,7 @@ package io.github.hackermanme.flashapi.controller;
 
 import io.github.hackermanme.flashapi.guard.FeatureGuardHandler;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
+import io.github.hackermanme.flashapi.service.ValueConverter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseEntity;
@@ -53,8 +54,7 @@ public final class FlashEndpointHandler {
         }
 
         if ("update".equals(operation) || "delete".equals(operation)) {
-            var denied = controller.denyUnlessOwner(extractId(request));
-            if (denied != null) return denied;
+            controller.requireOwner(extractId(request));
         }
 
         return switch (operation) {
@@ -65,7 +65,7 @@ public final class FlashEndpointHandler {
             case "delete" -> controller.delete(extractId(request));
             case "restore" -> controller.restore(extractIdBeforeSegment(request, "restore"));
             case "history" -> controller.history(extractIdBeforeSegment(request, "history"));
-            default -> ResponseEntity.internalServerError().build();
+            default -> throw new IllegalStateException("Unknown operation: " + operation);
         };
     }
 
@@ -87,10 +87,7 @@ public final class FlashEndpointHandler {
         Class<?> type = controller.getMetadata().hasCustomLookupField()
                 ? controller.getMetadata().lookupFieldType()
                 : controller.getMetadata().idType();
-        if (type == Long.class || type == long.class) return Long.parseLong(raw);
-        if (type == Integer.class || type == int.class) return Integer.parseInt(raw);
-        if (type == java.util.UUID.class) return java.util.UUID.fromString(raw);
-        return raw;
+        return ValueConverter.convert(raw, type);
     }
 
     private CrudOperation toCrudOperation(String op) {

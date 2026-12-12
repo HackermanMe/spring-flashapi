@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.dashboard;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
@@ -21,9 +23,7 @@ public final class DashboardController {
 
     public ResponseEntity<String> serveMetrics(HttpServletRequest request, HttpServletResponse response) {
         if (!isAuthorized()) {
-            return ResponseEntity.status(403)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body("{\"error\":\"Access denied. Required role: " + requiredRole + "\"}");
+            throw new FlashApiException(ErrorCode.ACCESS_DENIED);
         }
         FlashMetrics snapshot = metricsCollector.snapshot();
         String json = toJson(snapshot);

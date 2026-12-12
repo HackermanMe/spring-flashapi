@@ -1,6 +1,9 @@
 package io.github.hackermanme.flashapi.export;
 
 import io.github.hackermanme.flashapi.audit.FlashDataExportedEvent;
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
@@ -10,7 +13,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.util.ClassUtils;
@@ -44,6 +46,7 @@ public final class ExportHandler {
     private final String reportsPath;
     private final ApplicationEventPublisher events;
     private final MessageSource messages;
+    private final ErrorMessages errors;
     private final BrandingProvider brandingProvider;
     private final TransactionOperations readOnlyTransaction;
     private final ExportJobs jobs;
@@ -61,6 +64,7 @@ public final class ExportHandler {
         this.reportsPath = reportsPath;
         this.events = events;
         this.messages = messages;
+        this.errors = new ErrorMessages(messages);
         this.brandingProvider = brandingProvider;
         this.readOnlyTransaction = readOnlyTransaction;
         this.jobs = jobs;
@@ -102,8 +106,7 @@ public final class ExportHandler {
             return jobs.submit(actor, name, format, filename, out -> write(name, table, format, rows, actor, out))
                     .<ResponseEntity<?>>map(job -> ResponseEntity.accepted()
                             .location(URI.create(url(job))).body(describe(job)))
-                    .orElseGet(() -> ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
-                            "status", 429, "error", "Too many exports running, wait for one to finish")));
+                    .orElseThrow(() -> new FlashApiException(ErrorCode.TOO_MANY_EXPORTS));
         }
 
         write(name, table, format, rows, actor, new Download(response, format.contentType(), filename));
@@ -121,7 +124,7 @@ public final class ExportHandler {
         body.put("rows", job.rows());
         body.put("createdAt", job.createdAt().toString());
         if (job.finishedAt() != null) body.put("finishedAt", job.finishedAt().toString());
-        if (job.error() != null) body.put("error", job.error());
+        if (job.error() != null) body.put("error", errors.text(job.error()));
         if (job.status() == ExportJob.Status.DONE) body.put("file", url(job) + "/file");
         return body;
     }
@@ -175,9 +178,6 @@ public final class ExportHandler {
     /** A file to fill in and import: the column names and nothing else. */
     public ResponseEntity<?> template(String id, List<String> columns, ExportFormat format,
                                       HttpServletResponse response) throws IOException {
-        if (format != ExportFormat.CSV && format != ExportFormat.XLSX) {
-            throw new IllegalArgumentException("Invalid 'format' parameter. Supported: csv, xlsx");
-        }
         validateFormatAvailability(format);
         var table = new ExportTable<>(id, id, columns.stream().map(name -> ExportColumn.text(name, row -> null)).toList(),
                 columns, Map.of(), row -> false, null, texts(), Branding.NONE);
@@ -215,12 +215,10 @@ public final class ExportHandler {
 
     private static void validateFormatAvailability(ExportFormat format) {
         if (format == ExportFormat.XLSX && !isPresent("org.apache.poi.xssf.streaming.SXSSFWorkbook")) {
-            throw new ExportUnavailableException(
-                    "Excel export requires Apache POI. Add 'org.apache.poi:poi-ooxml' to your dependencies.");
+            throw new FlashApiException(ErrorCode.FORMAT_UNAVAILABLE, "XLSX", "org.apache.poi:poi-ooxml");
         }
         if (format == ExportFormat.PDF && !isPresent("net.sf.jasperreports.engine.JasperReport")) {
-            throw new ExportUnavailableException(
-                    "PDF export requires JasperReports. Add 'net.sf.jasperreports:jasperreports' to your dependencies.");
+            throw new FlashApiException(ErrorCode.FORMAT_UNAVAILABLE, "PDF", "net.sf.jasperreports:jasperreports");
         }
     }
 

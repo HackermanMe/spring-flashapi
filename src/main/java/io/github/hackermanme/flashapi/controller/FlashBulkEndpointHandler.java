@@ -38,7 +38,7 @@ public final class FlashBulkEndpointHandler {
                 case "bulkCreate" -> controller.bulkCreate(body);
                 case "bulkUpdate" -> controller.bulkUpdate(body);
                 case "bulkDelete" -> controller.bulkDelete(body);
-                default -> ResponseEntity.internalServerError().build();
+                default -> throw new IllegalStateException("Unknown operation: " + operation);
             };
         });
     }

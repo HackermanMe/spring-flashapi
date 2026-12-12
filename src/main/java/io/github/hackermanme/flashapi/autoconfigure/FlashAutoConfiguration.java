@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.autoconfigure;
 
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.annotation.EnableFlashApi;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.counter.CounterDescriptor;
@@ -155,8 +156,14 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public FlashExceptionHandler flashExceptionHandler() {
-        return new FlashExceptionHandler();
+    public ErrorMessages flashErrorMessages() {
+        return new ErrorMessages(context);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public FlashExceptionHandler flashExceptionHandler(ErrorMessages errors) {
+        return new FlashExceptionHandler(errors);
     }
 
     @Bean
@@ -182,9 +189,9 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public ImportHandler flashImportHandler(PlatformTransactionManager transactionManager) {
+    public ImportHandler flashImportHandler(PlatformTransactionManager transactionManager, ErrorMessages errors) {
         return new ImportHandler(properties.getImport().getMaxRows(), new TransactionTemplate(transactionManager),
-                entityManager, context);
+                entityManager, context, errors);
     }
 
     @Bean
@@ -199,8 +206,8 @@ public class FlashAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public BulkHandler flashBulkHandler() {
-        return new BulkHandler(properties.getBulk().getMaxItems());
+    public BulkHandler flashBulkHandler(ErrorMessages errors) {
+        return new BulkHandler(properties.getBulk().getMaxItems(), errors);
     }
 
     @Bean

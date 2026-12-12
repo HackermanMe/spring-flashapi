@@ -132,14 +132,6 @@ public class IdempotencyService {
         log.debug("Stored idempotency key '{}' with TTL {}h", idempotencyKey, ttlHours);
     }
 
-    byte[] errorBody(String code, String message) {
-        try {
-            return objectMapper.writeValueAsBytes(Map.of("error", Map.of("code", code, "message", message)));
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     public Map<String, String> parseResponseHeaders(String headersJson) {
         if (headersJson == null || headersJson.isEmpty() || headersJson.equals("{}")) {
             return new HashMap<>();

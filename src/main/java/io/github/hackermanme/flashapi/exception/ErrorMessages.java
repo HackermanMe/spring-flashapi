@@ -1,51 +1,173 @@
 package io.github.hackermanme.flashapi.exception;
 
-import io.github.hackermanme.flashapi.guard.RecordLimitExceededException;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.PersistenceException;
+import jakarta.validation.ConstraintViolationException;
+import org.hibernate.PropertyValueException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.TransactionException;
+import org.springframework.util.ClassUtils;
 
 import java.sql.SQLException;
+import java.text.MessageFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.ResourceBundle;
 
-/** What a client may be told about a failure: never SQL, class names or other internals. */
+/**
+ * What a client may be told about a failure, in its language: never SQL, class names or other
+ * internals. The application's own messages win over the built-in ones (English and French).
+ */
 public final class ErrorMessages {
 
     private static final Logger log = LoggerFactory.getLogger(ErrorMessages.class);
+    private static final boolean VALIDATION = ClassUtils.isPresent(
+            "jakarta.validation.ConstraintViolationException", ErrorMessages.class.getClassLoader());
 
-    private ErrorMessages() {}
+    private final MessageSource messages;
 
-    public static String of(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof IllegalArgumentException || cause instanceof SecurityException
-                    || cause instanceof OwnershipException || cause instanceof RecordLimitExceededException
-                    || cause instanceof EntityNotFoundException) {
-                if (cause.getMessage() != null) return cause.getMessage();
-            } else if (cause instanceof SQLException || cause instanceof DataAccessException
-                    || cause instanceof PersistenceException) {
-                return dataIntegrity(failure);
-            }
+    public record FieldError(String field, String message) {}
+
+    /** @param details the refused fields, empty when the failure is not about fields */
+    public record Failure(ErrorCode code, String message, List<FieldError> details, Map<String, Object> properties) {
+
+        private Failure(ErrorCode code, String message) {
+            this(code, message, List.of(), Map.of());
         }
-        log.error("FlashAPI: unexpected failure", failure);
-        return "Internal error";
     }
 
-    public static String dataIntegrity(Throwable failure) {
+    public ErrorMessages(MessageSource messages) {
+        this.messages = messages;
+    }
+
+    public String text(ErrorCode code, Object... args) {
+        Locale locale = LocaleContextHolder.getLocale();
+        // asked without a default, which Spring would format a second time
+        String own = messages.getMessage("flashapi.error." + code, args, null, locale);
+        return own != null && !own.equals("flashapi.error." + code) ? own : builtIn(code, locale, args);
+    }
+
+    static String builtIn(ErrorCode code, Locale locale, Object... args) {
+        ResourceBundle texts = ResourceBundle.getBundle("flashapi.errors", locale,
+                ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
+        return new MessageFormat(texts.getString(code.name()), locale).format(args);
+    }
+
+    public ProblemDetail problem(Throwable thrown) {
+        Failure failure = explain(thrown);
+        ProblemDetail problem = ProblemDetail.forStatus(failure.code().status());
+        problem.setDetail(failure.message());
+        problem.setProperty("code", failure.code());
+        // the name this text had before 4.0
+        problem.setProperty("error", failure.message());
+        if (!failure.details().isEmpty()) problem.setProperty("details", failure.details());
+        failure.properties().forEach(problem::setProperty);
+        return problem;
+    }
+
+    public Failure explain(Throwable thrown) {
+        for (Throwable cause = thrown; cause != null; cause = isWrapper(cause) ? cause.getCause() : null) {
+            Failure known = known(cause);
+            if (known != null) return known;
+        }
+        log.error("FlashAPI: unexpected failure", thrown);
+        return new Failure(ErrorCode.INTERNAL_ERROR, text(ErrorCode.INTERNAL_ERROR));
+    }
+
+    /** What transactions and persistence put around the real cause. Anything else is not to be trusted. */
+    private static boolean isWrapper(Throwable failure) {
+        return failure instanceof TransactionException || failure instanceof PersistenceException
+                || failure instanceof DataAccessException && !(failure instanceof InvalidDataAccessApiUsageException);
+    }
+
+    private Failure known(Throwable failure) {
+        if (failure instanceof FlashApiException refused) return refused(refused);
+        if (VALIDATION && Violations.in(failure)) {
+            return new Failure(ErrorCode.VALIDATION_FAILED, text(ErrorCode.VALIDATION_FAILED),
+                    Violations.of(failure), Map.of());
+        }
+        if (failure instanceof NumberFormatException) {
+            return new Failure(ErrorCode.INVALID_NUMBER, text(ErrorCode.INVALID_NUMBER));
+        }
+        if (failure instanceof HttpMessageNotReadableException) {
+            log.debug("FlashAPI: unreadable request body", failure);
+            return new Failure(ErrorCode.MALFORMED_BODY, text(ErrorCode.MALFORMED_BODY));
+        }
+        if (failure instanceof IllegalArgumentException) return own(ErrorCode.INVALID_REQUEST, failure);
+        if (failure instanceof SecurityException) return own(ErrorCode.ACCESS_DENIED, failure);
+        if (failure instanceof EntityNotFoundException) {
+            return failure.getMessage() == null
+                    ? new Failure(ErrorCode.NOT_FOUND, text(ErrorCode.NOT_FOUND, "Entity"))
+                    : own(ErrorCode.NOT_FOUND, failure);
+        }
+        // by name, because Spring Security is optional
+        if (failure.getClass().getName().startsWith("org.springframework.security.")
+                && failure.getClass().getSimpleName().endsWith("DeniedException")) {
+            return new Failure(ErrorCode.ACCESS_DENIED, text(ErrorCode.ACCESS_DENIED));
+        }
+        if (failure instanceof OptimisticLockException || failure instanceof OptimisticLockingFailureException) {
+            return new Failure(ErrorCode.CONCURRENT_UPDATE, text(ErrorCode.CONCURRENT_UPDATE));
+        }
+        if (failure instanceof DataIntegrityViolationException || failure instanceof PropertyValueException
+                || failure instanceof SQLException sql && refusesData(sql)) {
+            ErrorCode code = integrity(failure);
+            return new Failure(code, text(code));
+        }
+        return null;
+    }
+
+    private Failure refused(FlashApiException failure) {
+        String message = text(failure.code(), (Object[]) failure.args());
+        List<FieldError> details = failure.field() == null ? List.of()
+                : List.of(new FieldError(failure.field(), message));
+        return new Failure(failure.code(), message, details, failure.properties());
+    }
+
+    /** The application threw this itself: its message is meant to be read. */
+    private Failure own(ErrorCode code, Throwable failure) {
+        return new Failure(code, failure.getMessage() != null ? failure.getMessage() : text(code));
+    }
+
+    /** Invalid data (22) or a constraint (23), and not a database that is down. */
+    private static boolean refusesData(SQLException failure) {
+        String state = failure.getSQLState();
+        return state != null && (state.startsWith("22") || state.startsWith("23"));
+    }
+
+    private static ErrorCode integrity(Throwable failure) {
         Throwable root = NestedExceptionUtils.getMostSpecificCause(failure);
         String message = String.valueOf(root.getMessage()).toLowerCase(Locale.ROOT);
-        if (message.contains("unique") || message.contains("duplicate")) {
-            return "Duplicate value violates unique constraint";
-        }
+        if (message.contains("unique") || message.contains("duplicate")) return ErrorCode.DUPLICATE_VALUE;
         if (message.contains("foreign key") || message.contains("referential integrity")) {
-            return "Referenced entity does not exist or is in use";
+            return ErrorCode.REFERENCE_CONFLICT;
         }
-        if (message.contains("not null") || message.contains("not-null")) {
-            return "Required field cannot be null";
-        }
+        if (message.contains("not null") || message.contains("not-null")) return ErrorCode.VALUE_REQUIRED;
         log.warn("FlashAPI: data refused by the database", failure);
-        return "Data integrity violation";
+        return ErrorCode.DATA_CONFLICT;
+    }
+
+    /** Apart, because Bean Validation is optional. */
+    private static final class Violations {
+
+        static boolean in(Throwable failure) {
+            return failure instanceof ConstraintViolationException;
+        }
+
+        static List<FieldError> of(Throwable failure) {
+            return ((ConstraintViolationException) failure).getConstraintViolations().stream()
+                    .map(v -> new FieldError(v.getPropertyPath().toString(), v.getMessage())).toList();
+        }
     }
 }

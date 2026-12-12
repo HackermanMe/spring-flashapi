@@ -3,6 +3,8 @@ package io.github.hackermanme.flashapi.controller;
 import io.github.hackermanme.flashapi.dataimport.ImportColumn;
 import io.github.hackermanme.flashapi.dataimport.ImportDataset;
 import io.github.hackermanme.flashapi.dataimport.ImportHandler;
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.export.ExportFormat;
 import io.github.hackermanme.flashapi.export.ExportHandler;
 import io.github.hackermanme.flashapi.guard.FeatureGuardHandler;
@@ -47,7 +49,7 @@ public final class ImportEndpoint {
                                       @RequestParam(value = "format", defaultValue = "csv") String format)
             throws IOException {
         return pass(request, response, () -> exportHandler.template(dataset.id(),
-                dataset.columns().stream().map(ImportColumn::name).toList(), ExportFormat.fromParam(format), response));
+                dataset.columns().stream().map(ImportColumn::name).toList(), ExportFormat.require(format, ExportFormat.CSV, ExportFormat.XLSX), response));
     }
 
     public ResponseEntity<?> load(HttpServletRequest request, HttpServletResponse response,
@@ -80,6 +82,6 @@ public final class ImportEndpoint {
     private static boolean oneOf(String parameter, String value, String first, String second) {
         if (value.equals(second)) return true;
         if (value.equals(first)) return false;
-        throw new IllegalArgumentException("'" + parameter + "' must be " + first + " or " + second);
+        throw new FlashApiException(ErrorCode.INVALID_PARAMETER, parameter, first + ", " + second);
     }
 }

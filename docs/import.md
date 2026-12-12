@@ -34,8 +34,8 @@ Importing needs the right to create, and each row goes through the normal create
   "total": 3,
   "imported": 0,
   "errors": [
-    { "row": 3, "column": "price", "message": "Expected a number like 1234.5" },
-    { "row": 4, "message": "Duplicate value violates unique constraint" }
+    { "row": 3, "column": "price", "code": "INVALID_NUMBER", "message": "Expected a number like 1234.5" },
+    { "row": 4, "code": "DUPLICATE_VALUE", "message": "Duplicate value violates unique constraint" }
   ]
 }
 ```
@@ -85,7 +85,7 @@ class PriceImport implements ImportDataset {
 }
 ```
 
-The message of an `IllegalArgumentException` is shown to the user. Any other unexpected failure is logged and reported as `Internal error`.
+The message of an `IllegalArgumentException` is shown to the user. Any other unexpected failure is logged and reported as `INTERNAL_ERROR`.
 
 ## Good to know
 

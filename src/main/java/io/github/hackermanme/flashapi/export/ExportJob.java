@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.export;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
 import java.time.Instant;
 
 /**
@@ -12,7 +13,7 @@ import java.time.Instant;
  * @param finishedAt null while the job runs
  */
 public record ExportJob(String id, String owner, String tenantId, String name, ExportFormat format, String filename,
-                        Status status, int rows, String error, Instant createdAt, Instant finishedAt) {
+                        Status status, int rows, ErrorCode error, Instant createdAt, Instant finishedAt) {
 
     public enum Status { RUNNING, DONE, FAILED }
 
@@ -21,7 +22,7 @@ public record ExportJob(String id, String owner, String tenantId, String name, E
                 createdAt, Instant.now());
     }
 
-    ExportJob failed(String error) {
+    ExportJob failed(ErrorCode error) {
         return new ExportJob(id, owner, tenantId, name, format, filename, Status.FAILED, rows, error,
                 createdAt, Instant.now());
     }

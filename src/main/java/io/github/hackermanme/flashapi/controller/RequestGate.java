@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.controller;
 
+import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.ratelimit.FlashRateLimiter;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
@@ -7,11 +9,9 @@ import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 import java.io.IOException;
-import java.util.Map;
 import java.util.function.Supplier;
 
 /** What every request goes through before reaching data: tenant, data scope, permission, rate limit. */
@@ -39,7 +39,10 @@ public final class RequestGate {
     ResponseEntity<?> pass(EntityMetadata meta, CrudOperation operation, HttpServletRequest request,
                            HttpServletResponse response, Action action) throws IOException {
         return pass(request, meta.isMultiTenant(), () -> securityEvaluator.evaluate(meta, operation),
-                () -> tooMany(meta, request, response) ? rateLimited(meta) : action.run());
+                () -> {
+                    requireRate(meta, request, response);
+                    return action.run();
+                });
     }
 
     /** For an application dataset: nothing but its permission tells who may use it. */
@@ -51,11 +54,11 @@ public final class RequestGate {
                                    Supplier<SecurityResult> access, Action action) throws IOException {
         try {
             if (!partition.enter(request, tenantRequired)) {
-                return error(HttpStatus.BAD_REQUEST, "Tenant context required");
+                throw new FlashApiException(ErrorCode.TENANT_REQUIRED);
             }
             return switch (access.get()) {
-                case UNAUTHENTICATED -> error(HttpStatus.UNAUTHORIZED, "Authentication required");
-                case FORBIDDEN -> error(HttpStatus.FORBIDDEN, "Access denied");
+                case UNAUTHENTICATED -> throw new FlashApiException(ErrorCode.AUTHENTICATION_REQUIRED);
+                case FORBIDDEN -> throw new FlashApiException(ErrorCode.ACCESS_DENIED);
                 case ALLOWED -> action.run();
             };
         } finally {
@@ -63,30 +66,19 @@ public final class RequestGate {
         }
     }
 
-    private boolean tooMany(EntityMetadata meta, HttpServletRequest request, HttpServletResponse response) {
+    private void requireRate(EntityMetadata meta, HttpServletRequest request, HttpServletResponse response) {
         // X-Forwarded-For is client-controlled; behind a proxy set server.forward-headers-strategy
         String client = request.getRemoteAddr();
-        if (!rateLimiter.isAllowed(meta, client)) return true;
-        int remaining = rateLimiter.getRemainingRequests(meta, client);
+        boolean allowed = rateLimiter.isAllowed(meta, client);
+        int remaining = allowed ? rateLimiter.getRemainingRequests(meta, client) : 0;
         if (remaining >= 0) {
             response.setIntHeader("X-RateLimit-Limit", meta.rateLimitRequests());
             response.setIntHeader("X-RateLimit-Remaining", remaining);
             response.setIntHeader("X-RateLimit-Reset", meta.rateLimitWindow());
         }
-        return false;
-    }
-
-    private static ResponseEntity<?> rateLimited(EntityMetadata meta) {
-        int window = meta.rateLimitWindow();
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                .header("Retry-After", String.valueOf(window))
-                .header("X-RateLimit-Limit", String.valueOf(meta.rateLimitRequests()))
-                .header("X-RateLimit-Remaining", "0")
-                .header("X-RateLimit-Reset", String.valueOf(window))
-                .body(Map.of("error", "Rate limit exceeded", "status", 429, "retryAfter", window));
-    }
-
-    static ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(Map.of("status", status.value(), "error", message));
+        if (!allowed) {
+            response.setIntHeader("Retry-After", meta.rateLimitWindow());
+            throw new FlashApiException(ErrorCode.RATE_LIMITED).with("retryAfter", meta.rateLimitWindow());
+        }
     }
 }
