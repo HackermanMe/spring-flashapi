@@ -106,6 +106,14 @@ public final class FlashRouteRegistrar {
                 RequestMappingInfo.paths(path).methods(RequestMethod.GET).build(), endpoint, method);
     }
 
+    public void registerAudit(AuditEndpoint endpoint) {
+        try {
+            registerGet(basePath + "/audit/verify", endpoint, AuditEndpoint.class.getMethod("verify"));
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("FlashAPI internal error: missing handler method", e);
+        }
+    }
+
     public void registerExports(ExportEndpoint endpoint) {
         try {
             registerGet(basePath + "/exports/{dataset}", endpoint, ExportEndpoint.class.getMethod("export",

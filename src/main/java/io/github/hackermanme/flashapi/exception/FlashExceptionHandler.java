@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.exception;
 
+import io.github.hackermanme.flashapi.controller.AuditEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
 import io.github.hackermanme.flashapi.controller.FlashBulkEndpointHandler;
@@ -18,7 +19,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * Does not interfere with user-defined controllers or Spring's default error handling.
  */
 @RestControllerAdvice(assignableTypes = {FlashEndpointHandler.class, FlashBulkEndpointHandler.class,
-        ExportEndpoint.class, ExportJobsEndpoint.class, ImportEndpoint.class, DashboardController.class})
+        ExportEndpoint.class, ExportJobsEndpoint.class, ImportEndpoint.class, AuditEndpoint.class,
+        DashboardController.class})
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class FlashExceptionHandler {
 

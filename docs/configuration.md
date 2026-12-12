@@ -17,7 +17,6 @@ flashapi:
   max-page-size: 100
   audit:
     enabled: true
-    table-name: flash_audit_log
   soft-delete:
     attribute-name: deletedAt
   export:
@@ -49,7 +48,6 @@ flashapi.base-path=/api
 flashapi.default-page-size=20
 flashapi.max-page-size=100
 flashapi.audit.enabled=true
-flashapi.audit.table-name=flash_audit_log
 flashapi.soft-delete.attribute-name=deletedAt
 flashapi.export.max-rows=0
 flashapi.export.reports-path=flashapi/reports
@@ -118,6 +116,11 @@ Soft delete has no global switch on purpose: turning it off would bring deleted 
 |----------|------|---------|-------------|
 | `flashapi.audit.enabled` | boolean | `true` | Global toggle for audit trail |
 | `flashapi.audit.table-name` | String | `flash_audit_log` | Deprecated, never applied: the table is always `flash_audit_log` |
+| `flashapi.audit.http.url` | String | | Copies the entries to this URL (see audit.md) |
+| `flashapi.audit.http.authorization` | String | | Value of the `Authorization` header |
+| `flashapi.audit.http.timeout-seconds` | int | `10` | Time given to the service to answer |
+| `flashapi.audit.chain-secret` | String | | Seals the entries to detect tampering, adds `GET /api/audit/verify` |
+| `flashapi.audit.verify-permission` | String | `ADMIN` | Role or permission needed to call it |
 
 ### Soft Delete
 

@@ -36,14 +36,12 @@ FlashAPI creates the `flash_audit_log` table through JPA/Hibernate DDL auto-gene
 flashapi:
   audit:
     enabled: true                # Global kill-switch (default: true)
-    table-name: flash_audit_log  # Table name (default: flash_audit_log)
 ```
 
 ### application.properties
 
 ```properties
 flashapi.audit.enabled=true
-flashapi.audit.table-name=flash_audit_log
 ```
 
 ---
@@ -279,6 +277,104 @@ public class TenantUserFilter extends OncePerRequestFilter {
 
 ---
 
+## Sending Entries to a Central Service
+
+The table is always written first, in the same transaction as the change. When a sink is declared, a background task then copies the entries to it, every 5 seconds. If the sink is down, entries wait in the table and are sent when it comes back.
+
+### Over HTTP
+
+```yaml
+spring:
+  application:
+    name: payroll
+flashapi:
+  audit:
+    http:
+      url: https://audit.internal/entries
+      authorization: Bearer ${AUDIT_TOKEN}
+```
+
+FlashAPI posts up to 200 entries at a time and expects a 2xx answer:
+
+```json
+{
+  "source": "payroll",
+  "entries": [
+    { "id": 812, "entityType": "Invoice", "entityId": "42", "action": "UPDATE", "field": "status",
+      "oldValue": "DRAFT", "newValue": "SENT", "performedBy": "alice", "timestamp": "2026-12-12T09:30:00Z",
+      "tenantId": "acme", "correlationId": "8f14e45f", "ip": "10.0.0.7", "userAgent": "Mozilla/5.0" }
+  ]
+}
+```
+
+### Anywhere else
+
+Declare an `AuditSink` bean. For Kafka:
+
+```java
+@Bean
+AuditSink kafkaAudit(KafkaTemplate<String, AuditEntry> kafka) {
+    return entries -> {
+        var sends = entries.stream()
+                .map(entry -> kafka.send("audit", entry.getEntityId(), entry))
+                .toList();
+        for (var send : sends) send.get(10, TimeUnit.SECONDS); // fails when the broker did not confirm
+    };
+}
+```
+
+### What to expect
+
+- An entry can arrive twice, when the application stops between the sending and the recording of it. The pair `source` + `id` identifies it.
+- The sink must throw when it did not store the entries, and only then: a batch it refuses is sent again until accepted, and the following ones wait behind it.
+- Entries carry the old and new values of your data. Treat the central service accordingly.
+- `delivered` is `true` once an entry has been sent. Archive only those.
+- Entries written before a sink was declared are not sent.
+
+---
+
+## Detecting Tampering
+
+Set a secret, and each entry gets a seal computed from its content and from the seal before it:
+
+```yaml
+flashapi:
+  audit:
+    chain-secret: ${AUDIT_CHAIN_SECRET}
+```
+
+Someone who can write to the database but does not have the secret cannot change, remove or insert a sealed entry without breaking the chain. To check it:
+
+```
+GET /api/audit/verify
+```
+
+```json
+{
+  "valid": true,
+  "checked": 15230,
+  "first": 1,
+  "head": { "number": 15230, "hash": "5d41402abc4b2a76b9719d911017c592..." },
+  "unsealed": 0
+}
+```
+
+| Member | Meaning |
+|--------|---------|
+| `valid` | Every seal matches, with none missing between `first` and `head` |
+| `brokenAt` | Number of the first seal that does not match, when `valid` is false |
+| `first` | Oldest seal in the table. Above 1, older entries were archived, or deleted |
+| `head` | Last seal. Store it somewhere else after each check |
+| `unsealed` | Entries waiting for their seal, normally a few seconds |
+
+The endpoint needs the `ADMIN` role, or the one set in `flashapi.audit.verify-permission`. It reads the whole table: call it from a nightly job rather than from a page.
+
+**Keep the head outside the database.** Deleting the latest entries, or removing their seal so that they get a new one, leaves a chain that is valid but ends differently. Compare with the head you stored: the entry with that number must still have that hash. With a sink, the central copy has the seals too.
+
+Entries are sealed in the background, within about 5 seconds. Before that, they are not protected. Changing the secret breaks the chain of the existing entries.
+
+---
+
 ## Storage Considerations
 
 The audit table grows proportionally to write traffic. With `trackFields = true`, a single UPDATE touching N fields produces N rows.
@@ -358,10 +454,22 @@ Table: `flash_audit_log`
 | `new_value`    | TEXT         | Yes      | New value as string                                 |
 | `performed_by` | VARCHAR(100) | No       | Username who performed the operation                |
 | `timestamp`    | TIMESTAMP    | No       | When the operation occurred                         |
+| `tenant_id`    | VARCHAR(255) | Yes      | Tenant of the request                               |
+| `correlation_id` | VARCHAR(64) | Yes     | Same id as in the logs (see [observability.md](observability.md)) |
+| `ip`           | VARCHAR(45)  | Yes      | Address of the client. Behind a proxy, set `server.forward-headers-strategy` |
+| `user_agent`   | VARCHAR(255) | Yes      | Cut at 255 characters                               |
+| `delivered`    | BOOLEAN      | Yes      | Whether the sink received it, null without a sink   |
+| `seal_number`, `previous_hash`, `hash` | BIGINT, VARCHAR(64) ×2 | Yes | Seal, see [Detecting Tampering](#detecting-tampering) |
+
+The history endpoint does not show the address and the user agent: they are personal data, for the people who run the application.
 
 **Indexes:**
 - `idx_audit_entity` on `(entity_type, entity_id)` -- fast history lookups
 - `idx_audit_timestamp` on `(timestamp)` -- range queries, archival
+- `idx_audit_delivered` on `(delivered)` -- entries waiting for the sink
+- unique on `(seal_number)`
+
+Coming from 3.x with a managed schema, run the [migration script](migration.md#4-audit-table).
 
 ---
 
@@ -369,7 +477,7 @@ Table: `flash_audit_log`
 
 - Audit runs in the **same transaction** as the CRUD operation. A rollback reverts both the data change and the audit entry.
 - Entity IDs are stored as strings regardless of their Java type (`Long`, `UUID`, `String`). This keeps the schema type-agnostic.
-- Audit entries are **immutable**. FlashAPI never updates or deletes them.
+- FlashAPI never deletes audit entries, and never changes what they say. It only updates their delivery and seal columns.
 - The `trackFields` diff compares all visible fields. Fields annotated with `@FlashHidden` or `@FlashWriteOnly` are excluded.
 - Soft deletes are recorded as `DELETE` actions; restores are recorded as `UPDATE` actions.
 
@@ -434,19 +542,7 @@ Minimally. Each audit entry is a simple `INSERT` within the existing transaction
 
 **Q: Can I change the table name?**
 
-Yes, via configuration:
-
-```yaml
-# application.yml
-flashapi:
-  audit:
-    table-name: my_custom_audit_table
-```
-
-```properties
-# application.properties
-flashapi.audit.table-name=my_custom_audit_table
-```
+No, it is always `flash_audit_log`. The `flashapi.audit.table-name` property was never applied and is deprecated. A Hibernate `PhysicalNamingStrategy` can rename it.
 
 **Q: What happens if Spring Security is not on the classpath?**
 
