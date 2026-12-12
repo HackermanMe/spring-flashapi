@@ -1,16 +1,20 @@
 package io.github.hackermanme.flashapi.export;
 
+import io.github.hackermanme.flashapi.audit.FlashDataExportedEvent;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
+import io.github.hackermanme.flashapi.tenant.TenantContext;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -27,13 +31,16 @@ public final class ExportHandler {
     private final int maxRows;
     private final String reportsPath;
 
-    public ExportHandler(int maxRows, String reportsPath) {
+    private final ApplicationEventPublisher events;
+
+    public ExportHandler(int maxRows, String reportsPath, ApplicationEventPublisher events) {
+        this.events = events;
         this.maxRows = maxRows;
         this.reportsPath = reportsPath;
     }
 
     public void export(EntityMetadata meta, ExportFormat format, Map<String, String> filters,
-                       String sortParam, HttpServletResponse response,
+                       String sortParam, HttpServletResponse response, String actor,
                        BiFunction<Pageable, Map<String, String>, Page<Object>> pages) throws IOException {
 
         validateFormatAvailability(format);
@@ -47,6 +54,12 @@ public final class ExportHandler {
 
         List<Object> entities = fetchAll(meta, filters, sortParam, pages);
 
+        // reported before the first byte leaves: an interrupted download is still traced
+        log.info("FlashAPI: {} exports {} {} records as {}, filtered on {}",
+                actor != null ? actor : "anonymous", entities.size(), meta.entityName(), format, filters.keySet());
+        events.publishEvent(new FlashDataExportedEvent(meta.entityName(), format.extension(), Map.copyOf(filters),
+                entities.size(), actor, TenantContext.get(), Instant.now()));
+
         switch (format) {
             case CSV -> CsvExporter.write(response.getOutputStream(), columns, entities);
             case XLSX -> ExcelExporter.write(response.getOutputStream(), meta.entityName(), columns, entities);
@@ -57,7 +70,6 @@ public final class ExportHandler {
         }
 
         response.flushBuffer();
-        log.info("FlashAPI: exported {} {} records as {}", entities.size(), meta.entityName(), format);
     }
 
     private List<Object> fetchAll(EntityMetadata meta, Map<String, String> filters, String sortParam,

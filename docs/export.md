@@ -10,6 +10,23 @@ GET /api/{entity}/export?format={csv|xlsx|pdf}
 
 ---
 
+## Permissions and traceability
+
+Export needs read access. Restrict it further with `export`:
+
+```java
+@FlashSecured(read = "STAFF", export = "ACCOUNTANT")
+```
+
+Without `export`, whoever can read can export. Every export is logged (actor, entity, row count, format, filter names) and published as a `FlashDataExportedEvent`, which also carries the filter values:
+
+```java
+@EventListener
+void onExport(FlashDataExportedEvent event) {
+    // store it, forward it to your SIEM...
+}
+```
+
 ## Quick decision guide
 
 | Format | Best for | Size limit | Dependencies |

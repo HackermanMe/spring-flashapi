@@ -62,6 +62,12 @@ public @interface FlashSecured {
     String[] list() default {};
 
     /**
+     * Roles allowed to export, required on top of read access.
+     * Left empty, whoever can read can export.
+     */
+    String[] export() default {};
+
+    /**
      * Java field name of the owner relation or scalar on this entity.
      * When set, UPDATE and DELETE are restricted to the entity owner.
      *
