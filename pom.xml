@@ -111,6 +111,14 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- Token claims (optional — only for flashapi.tenant.source=jwt-claim or issuer) -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-oauth2-core</artifactId>
+            <scope>provided</scope>
+            <optional>true</optional>
+        </dependency>
+
         <!-- Export CSV/Excel -->
         <dependency>
             <groupId>org.apache.poi</groupId>

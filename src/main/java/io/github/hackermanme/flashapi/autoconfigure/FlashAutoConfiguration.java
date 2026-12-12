@@ -32,6 +32,8 @@ import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.service.ServiceResolver;
 import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
 import io.github.hackermanme.flashapi.tenant.HeaderTenantResolver;
+import io.github.hackermanme.flashapi.tenant.IssuerTenantResolver;
+import io.github.hackermanme.flashapi.tenant.JwtClaimTenantResolver;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
 import io.github.hackermanme.flashapi.webhook.WebhookDispatcher;
@@ -99,7 +101,12 @@ public class FlashAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public TenantResolver flashTenantResolver() {
-        return new HeaderTenantResolver(properties.getTenant().getHeaderName());
+        FlashProperties.TenantProperties tenant = properties.getTenant();
+        return switch (tenant.getSource()) {
+            case HEADER -> new HeaderTenantResolver(tenant.getHeaderName());
+            case JWT_CLAIM -> new JwtClaimTenantResolver(tenant.getClaim());
+            case ISSUER -> new IssuerTenantResolver(tenant.getIssuerPattern());
+        };
     }
 
     @Bean
@@ -262,7 +269,8 @@ public class FlashAutoConfiguration {
         if (tenantResolver instanceof HeaderTenantResolver && !properties.getTenant().isTrustHeader()
                 && entities.stream().anyMatch(EntityMetadata::isMultiTenant)) {
             throw new IllegalStateException("FlashAPI: multi-tenant entities need a tenant that clients cannot forge. "
-                    + "Register a TenantResolver bean (see docs/multi-tenancy.md), or set "
+                    + "Set flashapi.tenant.source=jwt-claim or issuer, register a TenantResolver bean "
+                    + "(see docs/multi-tenancy.md), or set "
                     + "flashapi.tenant.trust-header=true if a trusted proxy overwrites the '"
                     + properties.getTenant().getHeaderName() + "' header.");
         }

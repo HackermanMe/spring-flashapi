@@ -374,3 +374,20 @@ Not through FlashAPI's generated endpoints. The tenant context is always enforce
 **Q: What about database-level multi-tenancy (separate schemas)?**
 
 `@FlashMultiTenant` is row-level isolation (discriminator column). For schema-level or database-level isolation, use Spring's `AbstractRoutingDataSource` and exclude FlashAPI from tenant handling — let the datasource routing handle it.
+
+## Taking the tenant from the token
+
+With OAuth2 or OpenID Connect, let the token name the tenant. Request headers are then ignored:
+
+```yaml
+flashapi:
+  tenant:
+    source: jwt-claim        # header (default) | jwt-claim | issuer
+    claim: tenant_id
+    # source: issuer         # one realm or issuer per tenant
+    # issuer-pattern: '.*/realms/(?<tenant>[^/]+)$'
+```
+
+Needs `spring-security-oauth2-core`, which `spring-boot-starter-oauth2-resource-server` and `-client` already bring. A request without a resolvable tenant gets `400` on tenant entities: there is no default tenant. With `issuer`, your token decoder must only accept issuers you trust.
+
+For anything else (subdomain, database lookup), declare your own `TenantResolver` bean.
