@@ -10,19 +10,23 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.util.ClassUtils;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.Temporal;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,16 +45,25 @@ public final class ExportHandler {
     private final MessageSource messages;
     private final BrandingProvider brandingProvider;
     private final TransactionOperations readOnlyTransaction;
+    private final ExportJobs jobs;
+    private final String jobsPath;
 
-    /** @param brandingProvider null to print no identity on PDF documents */
+    /**
+     * @param brandingProvider null to print no identity on PDF documents
+     * @param jobs             null to send every export right away
+     * @param jobsPath         where users find their background exports
+     */
     public ExportHandler(int maxRows, String reportsPath, ApplicationEventPublisher events, MessageSource messages,
-                         BrandingProvider brandingProvider, TransactionOperations readOnlyTransaction) {
+                         BrandingProvider brandingProvider, TransactionOperations readOnlyTransaction,
+                         ExportJobs jobs, String jobsPath) {
         this.maxRows = maxRows;
         this.reportsPath = reportsPath;
         this.events = events;
         this.messages = messages;
         this.brandingProvider = brandingProvider;
         this.readOnlyTransaction = readOnlyTransaction;
+        this.jobs = jobs;
+        this.jobsPath = jobsPath;
     }
 
     /** Null when the file has been sent, otherwise the response to send. */
@@ -84,9 +97,38 @@ public final class ExportHandler {
         validateFormatAvailability(format);
         String filename = table.id() + "_" + LocalDateTime.now().format(TIMESTAMP_FMT) + "." + format.extension();
 
+        // without a user, nobody could be allowed to fetch the file later
+        if (jobs != null && actor != null && jobs.handles(rows.count())) {
+            return jobs.submit(actor, name, format, filename, out -> write(name, table, format, rows, actor, out))
+                    .<ResponseEntity<?>>map(job -> ResponseEntity.accepted()
+                            .location(URI.create(url(job))).body(describe(job)))
+                    .orElseGet(() -> ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+                            "status", 429, "error", "Too many exports running, wait for one to finish")));
+        }
+
         write(name, table, format, rows, actor, new Download(response, format.contentType(), filename));
         response.flushBuffer();
         return null;
+    }
+
+    /** What the owner of a background export gets to know about it. */
+    public Map<String, Object> describe(ExportJob job) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("id", job.id());
+        body.put("name", job.name());
+        body.put("format", job.format().extension());
+        body.put("status", job.status());
+        body.put("rows", job.rows());
+        body.put("createdAt", job.createdAt().toString());
+        if (job.finishedAt() != null) body.put("finishedAt", job.finishedAt().toString());
+        if (job.error() != null) body.put("error", job.error());
+        if (job.status() == ExportJob.Status.DONE) body.put("file", url(job) + "/file");
+        return body;
+    }
+
+    private String url(ExportJob job) {
+        return ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path(jobsPath).pathSegment(job.id()).toUriString();
     }
 
     /** Returns the number of rows written. */

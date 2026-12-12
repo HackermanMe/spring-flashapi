@@ -86,11 +86,27 @@ public final class FlashRouteRegistrar {
         }
     }
 
+    public void registerExportJobs(ExportJobsEndpoint endpoint) {
+        String path = basePath + "/exports/jobs";
+        var request = jakarta.servlet.http.HttpServletRequest.class;
+        try {
+            registerGet(path, endpoint, ExportJobsEndpoint.class.getMethod("list", request));
+            registerGet(path + "/{id}", endpoint, ExportJobsEndpoint.class.getMethod("get", request, String.class));
+            registerGet(path + "/{id}/file", endpoint,
+                    ExportJobsEndpoint.class.getMethod("download", request, String.class));
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("FlashAPI internal error: missing handler method", e);
+        }
+    }
+
+    private void registerGet(String path, Object endpoint, java.lang.reflect.Method method) {
+        handlerMapping.registerMapping(
+                RequestMappingInfo.paths(path).methods(RequestMethod.GET).build(), endpoint, method);
+    }
+
     public void registerExports(ExportEndpoint endpoint) {
         try {
-            handlerMapping.registerMapping(
-                    RequestMappingInfo.paths(basePath + "/exports/{dataset}").methods(RequestMethod.GET).build(),
-                    endpoint, ExportEndpoint.class.getMethod("export",
+            registerGet(basePath + "/exports/{dataset}", endpoint, ExportEndpoint.class.getMethod("export",
                             jakarta.servlet.http.HttpServletRequest.class,
                             jakarta.servlet.http.HttpServletResponse.class, String.class, java.util.Map.class));
         } catch (NoSuchMethodException e) {

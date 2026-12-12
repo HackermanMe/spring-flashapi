@@ -60,6 +60,43 @@ FlashAPI cannot filter these rows itself: restrict them to `TenantContext.get()`
 
 Column totals appear in XLSX and PDF files, not in CSV files, which stay plain data.
 
+## Background exports
+
+Large files time out behind gateways. Give FlashAPI a directory and exports above the threshold run in the background:
+
+```yaml
+flashapi:
+  export:
+    background:
+      directory: /var/lib/myapp/exports # turns the feature on; share it between instances
+      threshold: 10000                  # rows above which an export goes to the background
+      retention-hours: 24               # files are deleted afterwards
+      max-per-user: 3                   # running at the same time, 429 above
+      threads: 2                        # per instance
+```
+
+| Request | Answer |
+|---------|--------|
+| `GET /api/products/export?format=xlsx` | `202 Accepted`, `Location: /api/exports/jobs/{id}` |
+| `GET /api/exports/jobs` | The caller's jobs, most recent first |
+| `GET /api/exports/jobs/{id}` | `status` (`RUNNING`, `DONE`, `FAILED`), `rows`, `file` once done |
+| `GET /api/exports/jobs/{id}/file` | The file, `409` while it is not ready |
+
+Only the user who started a job sees it, in the tenant they started it from. Anyone else gets `404`. Exports by anonymous visitors are always sent right away.
+
+Tell the user when the file is ready, or has failed:
+
+```java
+@EventListener
+void onExportFinished(ExportJobFinishedEvent event) {
+    mailer.send(event.job().owner(), event.job().status());
+}
+```
+
+If an instance stops during an export, the job is reported as `FAILED` about a minute later, by another instance or after the restart. The worker thread knows the tenant, data scopes, user and locale of the request, but there is no HTTP request there: an `ExportDataset` that reads request-scoped beans will fail.
+
+The directory holds exported data in clear text. FlashAPI creates it readable by the application's user only; if you create it yourself, do the same.
+
 ## Company identity and languages
 
 A `BrandingProvider` bean puts the logo, legal name, signatories and footer of the current tenant on PDF documents:

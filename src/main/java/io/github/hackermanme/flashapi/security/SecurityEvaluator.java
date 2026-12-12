@@ -196,6 +196,11 @@ public class SecurityEvaluator {
         return getCurrentPrincipalName();
     }
 
+    /** The same task, seen as run by the current user on whatever thread runs it. */
+    public Runnable asCurrentUser(Runnable task) {
+        return task;
+    }
+
     /** Whether the current user may put this value in the owner field of a record. */
     public boolean mayAssignOwner(EntityMetadata metadata, Object ownerValue) {
         if (getCurrentPrincipal() == null) return false;

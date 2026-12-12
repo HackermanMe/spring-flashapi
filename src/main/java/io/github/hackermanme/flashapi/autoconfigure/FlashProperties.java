@@ -138,6 +138,37 @@ public class FlashProperties {
 
         public String getReportsPath() { return reportsPath; }
         public void setReportsPath(String reportsPath) { this.reportsPath = reportsPath; }
+
+        private final BackgroundProperties background = new BackgroundProperties();
+
+        public BackgroundProperties getBackground() { return background; }
+    }
+
+    /** Large exports produced in the background. Off until a directory is given. */
+    public static class BackgroundProperties {
+        /** Where files are kept; share it between instances. */
+        private String directory;
+        /** Exports above this number of rows run in the background. */
+        private int threshold = 10_000;
+        private int retentionHours = 24;
+        /** Exports one user can have running at the same time. */
+        private int maxPerUser = 3;
+        private int threads = 2;
+
+        public String getDirectory() { return directory; }
+        public void setDirectory(String directory) { this.directory = directory; }
+
+        public int getThreshold() { return threshold; }
+        public void setThreshold(int threshold) { this.threshold = threshold; }
+
+        public int getRetentionHours() { return retentionHours; }
+        public void setRetentionHours(int retentionHours) { this.retentionHours = retentionHours; }
+
+        public int getMaxPerUser() { return maxPerUser; }
+        public void setMaxPerUser(int maxPerUser) { this.maxPerUser = maxPerUser; }
+
+        public int getThreads() { return threads; }
+        public void setThreads(int threads) { this.threads = threads; }
     }
 
     public static class AuditProperties {
