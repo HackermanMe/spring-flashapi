@@ -23,10 +23,10 @@ Forget just once → data leaks between schools.
 
 ## Security: who chooses the tenant?
 
-The default resolver reads the `X-Tenant-Id` header, which **any client can set**. Isolation is only as strong as that value. In production, do one of these:
+The default resolver reads the `X-Tenant-Id` header, which **any client can set**. An application with multi-tenant entities therefore **does not start** until you choose one of these:
 
 - register your own `TenantResolver` that derives the tenant from the authenticated user;
-- or have a trusted proxy overwrite the header, and make the application unreachable without the proxy.
+- or set `flashapi.tenant.trust-header=true`, only if a trusted proxy overwrites the header and the application is unreachable without that proxy.
 
 ## Quick Start
 

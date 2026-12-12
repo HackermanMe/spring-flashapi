@@ -115,6 +115,12 @@ public class FlashProperties {
 
         public String getHeaderName() { return headerName; }
         public void setHeaderName(String headerName) { this.headerName = headerName; }
+
+        /** Clients can set the header themselves: enable only behind a proxy that overwrites it. */
+        private boolean trustHeader = false;
+
+        public boolean isTrustHeader() { return trustHeader; }
+        public void setTrustHeader(boolean trustHeader) { this.trustHeader = trustHeader; }
     }
 
     public static class WebhookProperties {

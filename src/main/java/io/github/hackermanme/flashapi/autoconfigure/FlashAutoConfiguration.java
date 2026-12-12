@@ -257,11 +257,12 @@ public class FlashAutoConfiguration {
         SecurityEvaluator securityEvaluator = context.getBean(SecurityEvaluator.class);
         TenantResolver tenantResolver = context.getBean(TenantResolver.class);
         FeatureGuardHandler featureGuardHandler = context.getBean(FeatureGuardHandler.class);
-        if (tenantResolver instanceof HeaderTenantResolver
+        if (tenantResolver instanceof HeaderTenantResolver && !properties.getTenant().isTrustHeader()
                 && entities.stream().anyMatch(EntityMetadata::isMultiTenant)) {
-            log.warn("FlashAPI: the tenant is read from a header that any client can set. " +
-                    "Register your own TenantResolver bean, or have a trusted proxy overwrite '{}'.",
-                    properties.getTenant().getHeaderName());
+            throw new IllegalStateException("FlashAPI: multi-tenant entities need a tenant that clients cannot forge. "
+                    + "Register a TenantResolver bean (see docs/multi-tenancy.md), or set "
+                    + "flashapi.tenant.trust-header=true if a trusted proxy overwrites the '"
+                    + properties.getTenant().getHeaderName() + "' header.");
         }
         FlashRouteRegistrar registrar = new FlashRouteRegistrar(
                 handlerMapping, crudService, serviceResolver, exportHandler, bulkHandler,

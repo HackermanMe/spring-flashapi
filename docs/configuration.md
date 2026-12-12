@@ -79,6 +79,7 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.max-page-size` | int | `100` | Maximum allowed page size (caps the `?size=` param) |
 | `flashapi.websocket.allowed-origins` | List | empty | Origins allowed to open the WebSocket (empty: same origin only) |
 | `flashapi.health.enabled` | boolean | `false` | Expose `/health` (liveness) and `/ready` (readiness, checks the database) |
+| `flashapi.tenant.trust-header` | boolean | `false` | Accept the tenant sent in the header by clients (see multi-tenancy.md) |
 
 ### Audit
 
