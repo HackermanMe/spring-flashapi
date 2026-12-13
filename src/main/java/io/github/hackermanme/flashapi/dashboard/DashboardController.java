@@ -16,8 +16,10 @@ public final class DashboardController {
 
     private final MetricsCollector metricsCollector;
     private final String requiredRole;
+    private final String path;
 
-    public DashboardController(MetricsCollector metricsCollector, String requiredRole) {
+    public DashboardController(MetricsCollector metricsCollector, String requiredRole, String path) {
+        this.path = path;
         this.metricsCollector = metricsCollector;
         this.requiredRole = requiredRole;
     }
@@ -44,8 +46,8 @@ public final class DashboardController {
         response.setContentType(MediaType.TEXT_HTML_VALUE);
         response.setCharacterEncoding("UTF-8");
 
-        String basePath = request.getRequestURI().replace("/index.html", "").replaceAll("/+$", "");
-        String metricsUrl = basePath + "/metrics.json";
+        // never from the request URI: it can carry a script after a semicolon
+        String metricsUrl = request.getContextPath() + path + "/metrics.json";
 
         String html = dashboardHtml(metricsUrl);
 

@@ -252,8 +252,8 @@ public final class FlashRouteRegistrar {
 
     private boolean isAlreadyMapped(String path, RequestMethod method) {
         // Normalize: /api/products/{id} matches /api/products/{anything}
-        String normalized = method.name() + " " + path.replaceAll("\\{[^}]+}", "{*}");
-        return existingMappings.contains(normalized);
+        String normalized = " " + path.replaceAll("\\{[^}]+}", "{*}");
+        return existingMappings.contains(method.name() + normalized) || existingMappings.contains("ALL" + normalized);
     }
 
     private Set<String> snapshotExistingMappings() {
