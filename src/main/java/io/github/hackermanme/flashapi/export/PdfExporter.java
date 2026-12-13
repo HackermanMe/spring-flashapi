@@ -2,7 +2,7 @@ package io.github.hackermanme.flashapi.export;
 
 import net.sf.jasperreports.engine.*;
 import net.sf.jasperreports.engine.design.*;
-import net.sf.jasperreports.engine.export.JRPdfExporter;
+import net.sf.jasperreports.pdf.JRPdfExporter;
 import net.sf.jasperreports.engine.fill.JRSwapFileVirtualizer;
 import net.sf.jasperreports.engine.type.*;
 import net.sf.jasperreports.engine.util.JRSwapFile;

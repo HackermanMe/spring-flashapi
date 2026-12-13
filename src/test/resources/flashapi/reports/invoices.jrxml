@@ -1,0 +1,54 @@
+<jasperReport name="invoices" language="java" pageWidth="595" pageHeight="842"
+              columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
+
+    <!-- FlashAPI parameters -->
+    <parameter name="ENTITY_NAME" class="java.lang.String"/>
+    <parameter name="RECORD_COUNT" class="java.lang.Integer"/>
+
+    <!-- Entity fields -->
+    <field name="id" class="java.lang.Long"/>
+    <field name="amount" class="java.math.BigDecimal"/>
+    <field name="status" class="java.lang.String"/>
+
+    <!-- Header with logo -->
+    <title height="80">
+        <element kind="image" x="0" y="0" width="100" height="60">
+            <expression><![CDATA["static/logo.png"]]></expression>
+        </element>
+        <element kind="staticText" x="200" y="20" width="200" height="30" fontSize="18" bold="true" hTextAlign="Center">
+            <text><![CDATA[Invoice Report]]></text>
+        </element>
+        <element kind="textField" x="450" y="50" width="100" height="20" hTextAlign="Right">
+            <expression><![CDATA["Total: " + $P{RECORD_COUNT}]]></expression>
+        </element>
+    </title>
+
+    <!-- Column headers -->
+    <columnHeader height="30">
+        <element kind="staticText" x="0" y="0" width="100" height="20"><text><![CDATA[ID]]></text></element>
+        <element kind="staticText" x="100" y="0" width="150" height="20"><text><![CDATA[Amount]]></text></element>
+        <element kind="staticText" x="250" y="0" width="150" height="20"><text><![CDATA[Status]]></text></element>
+    </columnHeader>
+
+    <!-- Data rows -->
+    <detail>
+        <band height="25">
+            <element kind="textField" x="0" y="0" width="100" height="20">
+                <expression><![CDATA[$F{id}]]></expression>
+            </element>
+            <element kind="textField" x="100" y="0" width="150" height="20" pattern="#,##0.00">
+                <expression><![CDATA[$F{amount}]]></expression>
+            </element>
+            <element kind="textField" x="250" y="0" width="150" height="20">
+                <expression><![CDATA[$F{status}]]></expression>
+            </element>
+        </band>
+    </detail>
+
+    <!-- Footer -->
+    <pageFooter height="30">
+        <element kind="textField" x="200" y="10" width="150" height="20" hTextAlign="Center">
+            <expression><![CDATA["Page " + $V{PAGE_NUMBER}]]></expression>
+        </element>
+    </pageFooter>
+</jasperReport>

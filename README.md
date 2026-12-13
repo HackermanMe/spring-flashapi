@@ -318,7 +318,7 @@ GET /api/products/export?format=csv&price.gte=100&sort=name,asc
 |--------|-------------------|-------------|
 | CSV | None | Always available, UTF-8 with BOM |
 | XLSX | `org.apache.poi:poi-ooxml` | Streaming Excel (constant memory) |
-| PDF | `net.sf.jasperreports:jasperreports` | Auto-generated table or custom template |
+| PDF | `net.sf.jasperreports`: `jasperreports`, `jasperreports-pdf`, `jasperreports-jdt` 7 | Auto-generated table or custom template |
 
 ### PDF with custom JasperReports templates
 
