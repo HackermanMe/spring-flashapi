@@ -267,10 +267,8 @@ All FlashAPI beans are created with `@ConditionalOnMissingBean`. You can replace
 public class MyFlashConfig {
 
     @Bean
-    public GenericCrudService flashCrudService(EntityManager em,
-                                               AuditService audit,
-                                               SoftDeleteHandler softDelete) {
-        return new MyCustomCrudService(em, audit, softDelete);
+    public AuditService auditService(EntityManager em) {
+        return new MyAuditService(em); // extends AuditService
     }
 }
 ```

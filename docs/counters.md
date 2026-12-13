@@ -115,7 +115,7 @@ FlashAPI validates counter configuration at startup and fails fast with clear er
 
 ## Limitations
 
-- Only works with FlashAPI's built-in `GenericCrudService`. Custom services (`FlashCrudOperations`) handle their own counter logic.
+- Only works with FlashAPI's built-in `GenericCrudService`. Custom services handle their own counter logic, or write through `FlashOperations`.
 - The `relation` field must be `@ManyToOne` (not `@OneToOne` or collection types).
 - Counter can go negative if deletions happen without corresponding creates (e.g., if records existed before `@FlashCounter` was added). Initialize counters via a migration script if needed.
 

@@ -139,7 +139,7 @@ For `@ManyToOne` relations, `getReference()` creates a lazy proxy. The FK constr
 
 **Q: Can I use this with custom services?**
 
-`currentUserField` only applies to FlashAPI's built-in `GenericCrudService`. If you implement `FlashCrudOperations`, you handle user injection in your own `create()` method.
+`currentUserField` only applies to FlashAPI's built-in `GenericCrudService`. If you write a custom service, handle user injection in your own `create()` method, or write through `FlashOperations`.
 
 **Q: Does it work with `@CreatedBy`?**
 

@@ -282,31 +282,46 @@ public class Product { ... }
 ```
 
 **Level 2 -- Custom service:**
-Create a Spring bean named `ProductService`. FlashAPI detects it and delegates all business logic to your implementation while still handling routing, pagination, and filtering.
+Implement `FlashWriteOperations` to write the records yourself. Lists, filters, exports, permissions, audit and the rest stay generated.
 
 ```java
+@FlashService(Product.class)
 @Service
-public class ProductService {
-    public Product create(Product product) {
-        // Your custom creation logic
-        product.setSku(generateSku());
-        return repository.save(product);
+public class ProductService implements FlashWriteOperations<Product, Long> {
+
+    private final FlashOperations flash;
+
+    public ProductService(FlashOperations flash) {
+        this.flash = flash;
+    }
+
+    public Product create(Map<String, Object> data) {
+        return flash.create(Product.class, data, product -> product.setSku(generateSku()));
+    }
+
+    public Optional<Product> update(Long id, Map<String, Object> data) {
+        return Optional.of(flash.update(Product.class, id, data));
+    }
+
+    public boolean delete(Long id) {
+        flash.delete(Product.class, id);
+        return true;
     }
 }
 ```
 
 **Level 3 -- Custom controller:**
-Define your own `@RestController` mapping to the same path. FlashAPI backs off entirely for that entity.
+Write the routes you need. If one has the method and path of a generated route, yours replaces it and the others stay. `@FlashRoute` gives it the tenant, permissions and limits of the entity.
 
 ```java
-@RestController
-@RequestMapping("/api/products")
-public class ProductController {
-    // Full control — FlashAPI does not interfere
+@FlashRoute(entity = Product.class, operation = CrudOperation.UPDATE)
+@PostMapping("/api/products/{id}/discontinue")
+public Product discontinue(@PathVariable Long id) {
+    return flash.update(Product.class, id, Map.of(), product -> product.setActive(false));
 }
 ```
 
-At each level, you take control of exactly what you need. FlashAPI handles the rest.
+At each level, you take control of exactly what you need. See [Custom Services](custom-service.md).
 
 ## Minimal Full Example
 
@@ -507,7 +522,7 @@ open http://localhost:8080/api/docs
 
 **Cause:** You have a `@RestController` mapped to the same path FlashAPI is generating.
 
-**Fix:** This is by design. When FlashAPI detects an existing controller for the same path, it backs off. If you see a conflict, ensure your controller fully covers the path or remove it to let FlashAPI handle it.
+**Fix:** This is by design. When FlashAPI detects an existing controller for the same path, it keeps yours and generates only the routes you did not write. Remove your method to let FlashAPI handle the route.
 
 ### H2 console not accessible
 

@@ -85,17 +85,42 @@ public final class RequestGate {
     private ResponseEntity<?> pass(HttpServletRequest request, boolean tenantRequired,
                                    Supplier<SecurityResult> access, Action action) throws IOException {
         try {
-            if (!partition.enter(request, tenantRequired)) {
-                throw new FlashApiException(ErrorCode.TENANT_REQUIRED);
-            }
-            return switch (access.get()) {
-                case UNAUTHENTICATED -> throw new FlashApiException(ErrorCode.AUTHENTICATION_REQUIRED);
-                case FORBIDDEN -> throw new FlashApiException(ErrorCode.ACCESS_DENIED);
-                case ALLOWED -> action.run();
-            };
+            admit(request, tenantRequired, access);
+            return action.run();
         } finally {
             partition.leave();
         }
+    }
+
+    private void admit(HttpServletRequest request, boolean tenantRequired, Supplier<SecurityResult> access) {
+        if (!partition.enter(request, tenantRequired)) {
+            throw new FlashApiException(ErrorCode.TENANT_REQUIRED);
+        }
+        switch (access.get()) {
+            case UNAUTHENTICATED -> throw new FlashApiException(ErrorCode.AUTHENTICATION_REQUIRED);
+            case FORBIDDEN -> throw new FlashApiException(ErrorCode.ACCESS_DENIED);
+            case ALLOWED -> { }
+        }
+    }
+
+    /** For a route of the application. When it returns normally, {@link #close()} must follow. */
+    void open(EntityMetadata meta, CrudOperation operation, HttpServletRequest request, HttpServletResponse response) {
+        try {
+            admit(request, meta.isMultiTenant(), () -> securityEvaluator.evaluate(meta, operation));
+            requireRate(meta, request, response);
+        } catch (RuntimeException | Error e) {
+            partition.leave();
+            throw e;
+        }
+    }
+
+    /** Back on another thread with a request that was already let in. */
+    void resume(EntityMetadata meta, HttpServletRequest request) {
+        partition.enter(request, meta.isMultiTenant());
+    }
+
+    void close() {
+        partition.leave();
     }
 
     private void requireRate(EntityMetadata meta, HttpServletRequest request, HttpServletResponse response) {

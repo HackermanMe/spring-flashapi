@@ -253,20 +253,22 @@ FlashAPI follows a simple philosophy: **provide everything, recede when you take
 | Level | You write | FlashAPI handles |
 |-------|-----------|-----------------|
 | **1. Zero config** | `@FlashEntity` on your class | Everything |
-| **2. Custom service** | A `ProductService` bean | Routing, serialization, errors |
-| **3. Custom controller** | Your own `@RestController` | Nothing (backs off) |
+| **2. Custom service** | A `@FlashService` bean | Routes, filters, exports, permissions, audit, webhooks, cache |
+| **3. Custom route** | A controller method with `@FlashRoute` | Tenant, permissions, limits, errors |
+
+At every level, `FlashOperations` gives your code the generated behaviour: hooks, audit, webhooks, soft delete and cache.
 
 ```java
-// Level 2: FlashAPI detects this and delegates to it
-@Service
-public class ProductService implements FlashCrudOperations<Product, Long> {
-    @Override
-    public Product create(Map<String, Object> data) {
-        // your business logic here
-    }
-    // ...
+@FlashRoute(entity = Order.class, operation = CrudOperation.UPDATE)
+@PostMapping("/api/orders/{id}/ship")
+public Order ship(@PathVariable Long id) {
+    return flash.update(Order.class, id, Map.of(), order -> order.setStatus(SHIPPED));
 }
 ```
+
+See [Custom Services](docs/custom-service.md).
+
+---
 
 ## Search
 

@@ -47,10 +47,21 @@ class MinimalAppTest {
         assertThat(send("GET", "/api/docs/openapi.json", null).body()).contains("/api/books", "published");
         assertThat(send("GET", "/api/docs", null).body()).contains("swagger-ui");
 
-        var updated = send("PUT", book, "{\"title\":\"Dune II\"}");
+        var updated = send("PUT", book, "{\"title\":\"dune II\"}");
         assertThat(updated.statusCode()).as(updated.body()).isEqualTo(200);
         assertThat(send("GET", book, null).body()).as("the change is in the database").contains("Dune II");
         assertThat(send("GET", book + "/history", null).body()).contains("CREATE", "UPDATE", "Dune II");
+
+        assertThat(send("POST", book + "/reprint", "{}").body()).isEqualTo("Dune II (reprint)");
+        assertThat(send("GET", book, null).body()).contains("Dune II (reprint)");
+        var unknown = send("POST", "/api/books/99999/reprint", "{}");
+        assertThat(unknown.statusCode()).as(unknown.body()).isEqualTo(404);
+        assertThat(unknown.body()).as("the error format of FlashAPI").contains("\"code\":\"NOT_FOUND\"");
+
+        String loud = "/api/books/" + send("POST", "/api/books", "{\"title\":\"go!\"}").body()
+                .replaceAll("(?s).*\"id\":(\\d+).*", "$1");
+        send("PUT", loud, "{}");
+        assertThat(send("GET", loud, null).body()).as("what only a hook changes is saved").contains("Go!!!");
 
         assertThat(send("POST", "/api/books/bulk", "[{\"title\":\"a\"},{\"title\":\"b\"}]").statusCode()).isEqualTo(201);
 

@@ -39,6 +39,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -113,6 +115,7 @@ public class GenericCrudService {
     }
 
     private void publish(EntityMetadata meta, String event, Object entity) {
+        markAnnounced(meta, event, entity);
         afterCommit(() -> {
             webhookDispatcher.dispatch(meta, event, entity);
             broadcastEvent(meta, event, entity);
@@ -120,7 +123,7 @@ public class GenericCrudService {
     }
 
     /** Outside listeners must never hear about a change that is then rolled back. */
-    private void afterCommit(Runnable action) {
+    static void afterCommit(Runnable action) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             action.run();
             return;
@@ -279,13 +282,30 @@ public class GenericCrudService {
         return entityManager.createQuery(query).setMaxResults(1).getResultList().stream().findFirst();
     }
 
+    /** The entity as FlashAPI knows it. */
+    public EntityMetadata metadata(Class<?> entity) {
+        EntityMetadata meta = entities.get(entity);
+        if (meta == null) {
+            throw new IllegalStateException("FlashAPI: " + entity.getName() + " is not a known @FlashEntity. "
+                    + "It must be in a scanned package, and the application must have started");
+        }
+        return meta;
+    }
+
     @Transactional
     public Object create(EntityMetadata meta, Map<String, Object> data) {
+        return create(meta, data, instance -> { });
+    }
+
+    /** @param adjust what the application sets itself on the new record, before it is saved */
+    @Transactional
+    public Object create(EntityMetadata meta, Map<String, Object> data, Consumer<Object> adjust) {
         Map<String, Object> mutableData = confineCreate(meta, data);
         stripCurrentUserField(meta, mutableData);
         Object instance = instantiate(meta);
         applyFields(instance, meta.creatableFields(), mutableData, meta);
         injectCurrentUser(meta, instance);
+        adjust(meta, instance, adjust);
         fillAuditFields(instance, true);
 
         HttpServletRequest request = getCurrentRequest();
@@ -318,8 +338,23 @@ public class GenericCrudService {
         return confined;
     }
 
+    /** The application may set any attribute, but not move the record out of the caller's data. */
+    private void adjust(EntityMetadata meta, Object instance, Consumer<Object> adjust) {
+        boolean inside = tenantHandler.belongsToCurrentTenant(meta, instance);
+        EntityFields.change(instance, () -> adjust.accept(instance));
+        if (inside && !tenantHandler.belongsToCurrentTenant(meta, instance)) {
+            throw new FlashApiException(ErrorCode.OUTSIDE_SCOPE, meta.entityName());
+        }
+    }
+
     @Transactional
     public Optional<Object> update(EntityMetadata meta, Object id, Map<String, Object> data) {
+        return update(meta, id, data, instance -> { });
+    }
+
+    /** @param adjust what the application changes itself on the record, before it is saved */
+    @Transactional
+    public Optional<Object> update(EntityMetadata meta, Object id, Map<String, Object> data, Consumer<Object> adjust) {
         Object instance = meta.hasCustomLookupField()
                 ? findByLookupField(meta, id).orElse(null)
                 : entityManager.find(meta.resolvedEntityClass(), id);
@@ -335,6 +370,7 @@ public class GenericCrudService {
         boolean counted = counterRegistry != null && counterRegistry.hasCountersFor(meta.entityClass());
         var countedTargets = counted ? counterRegistry.targetsOf(meta.entityClass(), instance) : null;
         applyFields(instance, meta.updatableFields(), mutableUpdateData, meta);
+        adjust(meta, instance, adjust);
         fillAuditFields(instance, false);
 
         HttpServletRequest request = getCurrentRequest();
@@ -404,9 +440,93 @@ public class GenericCrudService {
         if (restored) {
             auditService.logRestore(meta, instance, softDeleteHandler.attributeName(), deletedAt);
             updateCounters(meta, instance, true);
+            markAnnounced(meta, "RESTORE", instance);
             afterCommit(() -> broadcastEvent(meta, "RESTORE", instance));
         }
         return restored;
+    }
+
+    // --- Writes of an application service: FlashAPI adds the audit, the webhooks, the events and the metrics ---
+
+    /** What the generated writes announced while an application service was running on this thread. */
+    private final ThreadLocal<Set<String>> announced = new ThreadLocal<>();
+
+    private void markAnnounced(EntityMetadata meta, String event, Object entity) {
+        Set<String> events = announced.get();
+        if (events != null) events.add(announcement(meta, event, entity));
+    }
+
+    private String announcement(EntityMetadata meta, String event, Object entity) {
+        return event + " " + meta.entityName() + " " + extractPrimaryKey(meta, entity);
+    }
+
+    private <R> R collecting(Set<String> events, Supplier<R> write) {
+        Set<String> outer = announced.get();
+        announced.set(events);
+        try {
+            return write.get();
+        } finally {
+            if (outer == null) announced.remove();
+            else announced.set(outer);
+        }
+    }
+
+    @Transactional
+    public Object create(EntityMetadata meta, FlashWriteOperations<Object, Object> service, Map<String, Object> data) {
+        Set<String> events = new HashSet<>();
+        Object created = collecting(events, () -> service.create(data));
+        if (events.contains(announcement(meta, "CREATE", created))) return created;
+        auditService.logCreate(meta, created);
+        publish(meta, "CREATE", created);
+        recordMetric(meta.entityName(), "CREATE");
+        return created;
+    }
+
+    @Transactional
+    public Optional<Object> update(EntityMetadata meta, FlashWriteOperations<Object, Object> service, Object id,
+                                   Map<String, Object> data) {
+        Map<String, Object> before = !meta.auditTrackFields() ? null
+                : read(meta, service, id).map(entity -> snapshot(meta, entity)).orElseGet(Map::of);
+        Set<String> events = new HashSet<>();
+        Optional<Object> updated = collecting(events, () -> service.update(id, data));
+        if (updated.isEmpty() || events.contains(announcement(meta, "UPDATE", updated.get()))) return updated;
+        auditService.logUpdate(meta, before == null ? null : wrapSnapshot(meta, before), updated.get());
+        publish(meta, "UPDATE", updated.get());
+        recordMetric(meta.entityName(), "UPDATE");
+        return updated;
+    }
+
+    @Transactional
+    public boolean delete(EntityMetadata meta, FlashWriteOperations<Object, Object> service, Object id) {
+        Object target = read(meta, service, id).orElse(null);
+        Set<String> events = new HashSet<>();
+        boolean deleted = collecting(events, () -> service.delete(id));
+        if (!deleted) return false;
+        if (target == null) {
+            log.warn("FlashAPI: {} deleted the {} {} that it cannot find: no audit entry, webhook or event for it",
+                    service.getClass().getSimpleName(), meta.entityName(), id);
+        } else if (!events.contains(announcement(meta, "DELETE", target))) {
+            auditService.logDelete(meta, target);
+            publish(meta, "DELETE", target);
+            recordMetric(meta.entityName(), "DELETE");
+        }
+        return true;
+    }
+
+    @Transactional
+    public boolean restore(EntityMetadata meta, FlashWriteOperations<Object, Object> service, Object id) {
+        Object target = findIncludingDeleted(meta, id).orElse(null);
+        Object deletedAt = target == null ? null : softDeleteHandler.deletedAt(meta, target);
+        Set<String> events = new HashSet<>();
+        boolean restored = collecting(events, () -> service.restore(id));
+        if (!restored || target == null || events.contains(announcement(meta, "RESTORE", target))) return restored;
+        auditService.logRestore(meta, target, softDeleteHandler.attributeName(), deletedAt);
+        afterCommit(() -> broadcastEvent(meta, "RESTORE", target));
+        return true;
+    }
+
+    private Optional<Object> read(EntityMetadata meta, FlashWriteOperations<Object, Object> service, Object id) {
+        return service instanceof FlashCrudOperations<Object, Object> reads ? reads.findById(id) : findById(meta, id);
     }
 
     public Object extractPrimaryKey(EntityMetadata meta, Object instance) {

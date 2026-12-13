@@ -2,6 +2,7 @@ package io.github.hackermanme.flashapi.service;
 
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
+import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import java.time.DateTimeException;
 import java.time.temporal.Temporal;
 import java.util.Arrays;
@@ -45,6 +46,12 @@ public final class ValueConverter {
 
     public static boolean supports(Class<?> type) {
         return type.isEnum() || CONVERTERS.containsKey(resolvePrimitiveIfNecessary(type));
+    }
+
+    /** What identifies a record in the URLs: its primary key, or its lookup field. */
+    public static Object identifier(EntityMetadata meta, Object id) {
+        Class<?> type = meta.hasCustomLookupField() ? meta.lookupFieldType() : meta.idType();
+        return resolvePrimitiveIfNecessary(type).isInstance(id) ? id : convert(String.valueOf(id), type);
     }
 
     /**
