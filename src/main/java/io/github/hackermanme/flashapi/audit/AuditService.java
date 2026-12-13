@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.audit;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
+import io.github.hackermanme.flashapi.security.CurrentAuthentication;
 import io.github.hackermanme.flashapi.observability.Correlation;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -107,8 +109,8 @@ public class AuditService {
         Instant now = Instant.now();
         for (FieldMetadata field : meta.visibleFields()) {
             try {
-                Object oldVal = field.javaField().get(before);
-                Object newVal = field.javaField().get(after);
+                Object oldVal = EntityFields.read(field.javaField(), before);
+                Object newVal = EntityFields.read(field.javaField(), after);
                 if (!Objects.equals(oldVal, newVal)) {
                     entries.add(entry(meta, after, AuditAction.UPDATE)
                             .field(field.name())
@@ -124,7 +126,7 @@ public class AuditService {
 
     private String extractId(EntityMetadata meta, Object entity) {
         try {
-            Object id = meta.primaryKeyField().javaField().get(entity);
+            Object id = EntityFields.read(meta.primaryKeyField().javaField(), entity);
             return id != null ? id.toString() : "null";
         } catch (IllegalAccessException e) {
             return "unknown";
@@ -132,19 +134,7 @@ public class AuditService {
     }
 
     private String currentUser() {
-        try {
-            Class<?> holderClass = Class.forName("org.springframework.security.core.context.SecurityContextHolder");
-            Object ctx = holderClass.getMethod("getContext").invoke(null);
-            Object auth = ctx.getClass().getMethod("getAuthentication").invoke(ctx);
-            if (auth != null) {
-                boolean authenticated = (boolean) auth.getClass().getMethod("isAuthenticated").invoke(auth);
-                Object principal = auth.getClass().getMethod("getPrincipal").invoke(auth);
-                if (authenticated && !"anonymousUser".equals(principal)) {
-                    return (String) auth.getClass().getMethod("getName").invoke(auth);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return "anonymous";
+        String name = CurrentAuthentication.name();
+        return name != null ? name : "anonymous";
     }
 }

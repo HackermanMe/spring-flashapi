@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.softdelete;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.*;
@@ -41,7 +42,7 @@ public class SoftDeleteHandler {
             } else {
                 timestamp = Instant.now();
             }
-            field.set(entity, timestamp);
+            EntityFields.write(field, entity, timestamp);
             entityManager.merge(entity);
             entityManager.flush();
             return true;
@@ -62,7 +63,7 @@ public class SoftDeleteHandler {
         try {
             var field = findField(meta.resolvedEntityClass(), deletedAtColumn);
             field.setAccessible(true);
-            field.set(entity, null);
+            EntityFields.write(field, entity, null);
             entityManager.merge(entity);
             entityManager.flush();
             return true;
@@ -91,7 +92,7 @@ public class SoftDeleteHandler {
         try {
             var field = findField(meta.resolvedEntityClass(), deletedAtColumn);
             field.setAccessible(true);
-            return field.get(entity);
+            return EntityFields.read(field, entity);
         } catch (NoSuchFieldException | IllegalAccessException e) {
             return null;
         }
@@ -101,7 +102,7 @@ public class SoftDeleteHandler {
         try {
             var field = findField(meta.resolvedEntityClass(), deletedAtColumn);
             field.setAccessible(true);
-            return field.get(entity) != null;
+            return EntityFields.read(field, entity) != null;
         } catch (NoSuchFieldException | IllegalAccessException e) {
             return false;
         }

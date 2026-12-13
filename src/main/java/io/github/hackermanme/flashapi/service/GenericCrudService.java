@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.service;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
+import org.springframework.core.NativeDetector;
+import io.github.hackermanme.flashapi.security.CurrentAuthentication;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.audit.AuditService;
@@ -408,7 +411,7 @@ public class GenericCrudService {
 
     public Object extractPrimaryKey(EntityMetadata meta, Object instance) {
         try {
-            return meta.primaryKeyField().javaField().get(instance);
+            return EntityFields.read(meta.primaryKeyField().javaField(), instance);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("Cannot read primary key from " + meta.entityName(), e);
         }
@@ -582,7 +585,7 @@ public class GenericCrudService {
                 if (field.password() && finalValue instanceof String raw) {
                     finalValue = hashPassword(raw);
                 }
-                field.javaField().set(instance, finalValue);
+                EntityFields.write(field.javaField(), instance, finalValue);
             } catch (IllegalAccessException e) {
                 throw new IllegalStateException("Cannot set " + field.name() + " on " + instance.getClass().getSimpleName(), e);
             }
@@ -596,7 +599,7 @@ public class GenericCrudService {
             if (idValue == null) {
                 // Set null on the relation field
                 try {
-                    descriptor.relationField().set(instance, null);
+                    EntityFields.write(descriptor.relationField(), instance, null);
                 } catch (IllegalAccessException e) {
                     throw new IllegalStateException("Cannot set null on " + descriptor.relationField().getName(), e);
                 }
@@ -604,9 +607,9 @@ public class GenericCrudService {
                 // Resolve FK ID to managed entity reference
                 Object convertedId = coerce(idValue, descriptor.targetIdType(), fkFieldName);
                 requireSameTenant(descriptor.targetEntity(), convertedId);
-                Object reference = entityManager.getReference(EntityMetadata.resolveClass(descriptor.targetEntity()), convertedId);
+                Object reference = reference(descriptor.targetEntity(), convertedId);
                 try {
-                    descriptor.relationField().set(instance, reference);
+                    EntityFields.write(descriptor.relationField(), instance, reference);
                 } catch (IllegalAccessException e) {
                     throw new IllegalStateException("Cannot set relation " + descriptor.relationField().getName(), e);
                 }
@@ -614,10 +617,19 @@ public class GenericCrudService {
         }
     }
 
+    private Object reference(Class<?> target, Object id) {
+        Class<?> type = EntityMetadata.resolveClass(target);
+        if (!NativeDetector.inNativeImage()) return entityManager.getReference(type, id);
+        // Hibernate cannot create the proxy of a reference there: the record is read instead
+        Object found = entityManager.find(type, id);
+        if (found == null) throw new FlashApiException(ErrorCode.REFERENCE_CONFLICT);
+        return found;
+    }
+
     /** Id of the related record, without loading it. */
     public Object relatedId(ManyToOneDescriptor relation, Object instance) {
         try {
-            Object related = relation.relationField().get(instance);
+            Object related = EntityFields.read(relation.relationField(), instance);
             return related == null ? null
                     : entityManager.getEntityManagerFactory().getPersistenceUnitUtil().getIdentifier(related);
         } catch (IllegalAccessException e) {
@@ -659,7 +671,7 @@ public class GenericCrudService {
         Map<String, Object> snap = new HashMap<>();
         for (FieldMetadata f : meta.visibleFields()) {
             try {
-                snap.put(f.name(), f.javaField().get(entity));
+                snap.put(f.name(), EntityFields.read(f.javaField(), entity));
             } catch (IllegalAccessException ignored) {}
         }
         return snap;
@@ -670,7 +682,7 @@ public class GenericCrudService {
         for (FieldMetadata field : meta.visibleFields()) {
             try {
                 if (field.type().isAnnotationPresent(jakarta.persistence.Entity.class)) continue;
-                Object value = field.javaField().get(entity);
+                Object value = EntityFields.read(field.javaField(), entity);
                 map.put(field.name(), toJsonSafe(value));
             } catch (IllegalAccessException e) {
                 map.put(field.name(), null);
@@ -697,7 +709,7 @@ public class GenericCrudService {
         for (FieldMetadata f : meta.visibleFields()) {
             if (snapshot.containsKey(f.name())) {
                 try {
-                    f.javaField().set(proxy, snapshot.get(f.name()));
+                    EntityFields.write(f.javaField(), proxy, snapshot.get(f.name()));
                 } catch (IllegalAccessException ignored) {}
             }
         }
@@ -729,16 +741,11 @@ public class GenericCrudService {
     }
 
     private String hashPassword(String raw) {
-        try {
-            Class<?> encoderClass = Class.forName("org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder");
-            Object encoder = encoderClass.getDeclaredConstructor().newInstance();
-            return (String) encoderClass.getMethod("encode", CharSequence.class).invoke(encoder, raw);
-        } catch (ClassNotFoundException e) {
+        if (!CurrentAuthentication.isSecurityPresent()) {
             throw new IllegalStateException(
                     "FlashAPI: @FlashWriteOnly(password=true) requires spring-boot-starter-security on the classpath");
-        } catch (Exception e) {
-            throw new IllegalStateException("FlashAPI: failed to hash password", e);
         }
+        return CurrentAuthentication.bcrypt(raw);
     }
 
     private void updateCounters(EntityMetadata meta, Object instance, boolean created) {
@@ -773,12 +780,12 @@ public class GenericCrudService {
         try {
             if (meta.currentUserFieldIsRelation()) {
                 Object convertedId = convertToTargetType(resolvedId, meta.currentUserTargetIdType());
-                Object reference = entityManager.getReference(EntityMetadata.resolveClass(meta.currentUserTargetEntity()), convertedId);
-                meta.currentUserJavaField().set(instance, reference);
+                Object reference = reference(meta.currentUserTargetEntity(), convertedId);
+                EntityFields.write(meta.currentUserJavaField(), instance, reference);
             } else {
                 Class<?> fieldType = meta.currentUserJavaField().getType();
                 Object convertedValue = convertToTargetType(resolvedId, fieldType);
-                meta.currentUserJavaField().set(instance, convertedValue);
+                EntityFields.write(meta.currentUserJavaField(), instance, convertedValue);
             }
         } catch (Exception e) {
             throw new IllegalStateException(
@@ -792,30 +799,15 @@ public class GenericCrudService {
     }
 
     private Object resolveCurrentUserIdentifier() {
-        FlashPrincipalResolver resolver = this.principalResolver;
+        var authentication = CurrentAuthentication.get();
+        if (authentication == null) return null;
         try {
-            Class<?> holderClass = Class.forName("org.springframework.security.core.context.SecurityContextHolder");
-            Object ctx = holderClass.getMethod("getContext").invoke(null);
-            Object auth = ctx.getClass().getMethod("getAuthentication").invoke(ctx);
-            if (auth == null) return null;
-            boolean authenticated = (boolean) auth.getClass().getMethod("isAuthenticated").invoke(auth);
-            if (!authenticated) return null;
+            if (principalResolver != null) return principalResolver.resolve(authentication);
 
-            if (resolver != null) {
-                return resolver.resolve((org.springframework.security.core.Authentication) auth);
-            }
-
-            Object principal = auth.getClass().getMethod("getPrincipal").invoke(auth);
-            if (principal == null || "anonymousUser".equals(principal.toString())) return null;
-
+            Object principal = authentication.getPrincipal();
+            if (principal == null) return null;
             Field idField = findPrincipalIdField(principal.getClass());
-            if (idField != null) {
-                return getIdViaGetter(principal, idField);
-            }
-
-            return auth.getClass().getMethod("getName").invoke(auth);
-        } catch (ClassNotFoundException e) {
-            return null;
+            return idField != null ? getIdViaGetter(principal, idField) : authentication.getName();
         } catch (Exception e) {
             log.warn("FlashAPI: failed to resolve current user identity: {}", e.getMessage(), e);
             return null;
@@ -830,10 +822,10 @@ public class GenericCrudService {
             return getter.invoke(entity);
         } catch (NoSuchMethodException e) {
             idField.setAccessible(true);
-            return idField.get(entity);
+            return EntityFields.read(idField, entity);
         } catch (java.lang.reflect.InvocationTargetException e) {
             idField.setAccessible(true);
-            return idField.get(entity);
+            return EntityFields.read(idField, entity);
         }
     }
 
@@ -862,7 +854,7 @@ public class GenericCrudService {
     }
 
     private void fillAuditFields(Object instance, boolean isCreate) {
-        String currentUser = resolveCurrentUser();
+        String currentUser = CurrentAuthentication.name();
         if (currentUser == null) return;
 
         Class<?> clazz = instance.getClass();
@@ -874,31 +866,12 @@ public class GenericCrudService {
                     field.setAccessible(true);
                     try {
                         if (field.getType() == String.class) {
-                            field.set(instance, currentUser);
+                            EntityFields.write(field, instance, currentUser);
                         }
                     } catch (IllegalAccessException ignored) {}
                 }
             }
             clazz = clazz.getSuperclass();
-        }
-    }
-
-    private String resolveCurrentUser() {
-        try {
-            Class<?> holderClass = Class.forName("org.springframework.security.core.context.SecurityContextHolder");
-            Object context = holderClass.getMethod("getContext").invoke(null);
-            Object auth = context.getClass().getMethod("getAuthentication").invoke(context);
-            if (auth == null) return null;
-            boolean authenticated = (boolean) auth.getClass().getMethod("isAuthenticated").invoke(auth);
-            if (!authenticated) return null;
-            Object name = auth.getClass().getMethod("getName").invoke(auth);
-            String username = name != null ? name.toString() : null;
-            if ("anonymousUser".equals(username)) return null;
-            return username;
-        } catch (ClassNotFoundException e) {
-            return null;
-        } catch (Exception e) {
-            return null;
         }
     }
 }

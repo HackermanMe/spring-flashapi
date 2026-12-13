@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.dashboard;
 
+import io.github.hackermanme.flashapi.security.CurrentAuthentication;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -653,30 +654,8 @@ public final class DashboardController {
 
     @SuppressWarnings("unchecked")
     private boolean isAuthorized() {
-        try {
-            Class<?> holderClass = Class.forName("org.springframework.security.core.context.SecurityContextHolder");
-            Object context = holderClass.getMethod("getContext").invoke(null);
-            // methods are taken from the interfaces: implementation classes may not be accessible
-            Class<?> contextType = Class.forName("org.springframework.security.core.context.SecurityContext");
-            Class<?> authType = Class.forName("org.springframework.security.core.Authentication");
-            Class<?> authorityType = Class.forName("org.springframework.security.core.GrantedAuthority");
-            Object auth = contextType.getMethod("getAuthentication").invoke(context);
-            if (auth == null) return false;
-            boolean authenticated = (boolean) authType.getMethod("isAuthenticated").invoke(auth);
-            if (!authenticated) return false;
-            Collection<?> authorities = (Collection<?>) authType.getMethod("getAuthorities").invoke(auth);
-            for (Object authority : authorities) {
-                String role = (String) authorityType.getMethod("getAuthority").invoke(authority);
-                if (role.equals("ROLE_" + requiredRole) || role.equals(requiredRole)) {
-                    return true;
-                }
-            }
-            return false;
-        } catch (ClassNotFoundException e) {
-            return true; // no Spring Security: documented development mode
-        } catch (Exception e) {
-            return false;
-        }
+        // no Spring Security: documented development mode
+        return !CurrentAuthentication.isSecurityPresent() || CurrentAuthentication.hasRole(requiredRole);
     }
 
     @SuppressWarnings("unchecked")

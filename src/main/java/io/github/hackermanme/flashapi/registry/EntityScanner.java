@@ -1,5 +1,13 @@
 package io.github.hackermanme.flashapi.registry;
 
+import io.github.hackermanme.flashapi.annotation.EnableFlashApi;
+import org.springframework.util.ClassUtils;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.aot.AotDetector;
+import java.nio.charset.StandardCharsets;
+import java.io.UncheckedIOException;
+import java.io.InputStream;
+import java.io.IOException;
 import io.github.hackermanme.flashapi.autoconfigure.FlashProperties;
 import io.github.hackermanme.flashapi.annotation.FlashAudit;
 import io.github.hackermanme.flashapi.annotation.FlashCounter;
@@ -35,6 +43,9 @@ public final class EntityScanner {
 
     private static final Logger log = LoggerFactory.getLogger(EntityScanner.class);
 
+    /** Written when the application is built for a native executable. */
+    public static final String ENTITIES_FILE = "META-INF/flashapi/entities";
+
     private EntityScanner() {}
 
     /**
@@ -43,29 +54,61 @@ public final class EntityScanner {
      */
     public static List<EntityMetadata> scan(String[] basePackages, FlashProperties features,
                                             Predicate<Class<?>> hasService) {
-        var scanner = new ClassPathScanningCandidateComponentProvider(false);
-        scanner.addIncludeFilter(new AnnotationTypeFilter(FlashEntity.class));
-
         List<EntityMetadata> results = new ArrayList<>();
+        for (Class<?> clazz : AotDetector.useGeneratedArtifacts() ? readEntities() : findEntities(basePackages)) {
+            EntityMetadata metadata = buildMetadata(clazz, features, hasService);
+            results.add(metadata);
+            log.info("FlashAPI: registered {} → /{}", clazz.getSimpleName(), metadata.path());
+        }
+        return Collections.unmodifiableList(results);
+    }
 
-        for (String pkg : basePackages) {
-            Set<BeanDefinition> candidates = scanner.findCandidateComponents(pkg);
-            for (BeanDefinition bd : candidates) {
-                try {
-                    Class<?> clazz = Class.forName(bd.getBeanClassName(), true,
-                            Thread.currentThread().getContextClassLoader());
-                    results.add(buildMetadata(clazz, features, hasService));
-                    log.info("FlashAPI: registered {} → /{}", clazz.getSimpleName(),
-                            clazz.getAnnotation(FlashEntity.class).path().isEmpty()
-                                    ? pluralize(clazz.getSimpleName())
-                                    : clazz.getAnnotation(FlashEntity.class).path());
-                } catch (ClassNotFoundException e) {
-                    log.warn("FlashAPI: could not load class {}", bd.getBeanClassName(), e);
-                }
+    /** The packages of @EnableFlashApi, or the one of the class that carries it. */
+    public static String[] basePackages(ListableBeanFactory beans) {
+        for (String name : beans.getBeanNamesForAnnotation(EnableFlashApi.class)) {
+            Class<?> type = beans.getType(name, false);
+            if (type == null) continue;
+            type = ClassUtils.getUserClass(type);
+            EnableFlashApi annotation = type.getAnnotation(EnableFlashApi.class);
+            if (annotation != null) {
+                return annotation.basePackages().length > 0
+                        ? annotation.basePackages() : new String[]{type.getPackageName()};
             }
         }
+        return new String[0];
+    }
 
-        return Collections.unmodifiableList(results);
+    public static List<Class<?>> findEntities(String... basePackages) {
+        var scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AnnotationTypeFilter(FlashEntity.class));
+        List<Class<?>> entities = new ArrayList<>();
+        for (String basePackage : basePackages) {
+            for (BeanDefinition candidate : scanner.findCandidateComponents(basePackage)) {
+                entities.add(load(candidate.getBeanClassName()));
+            }
+        }
+        return entities;
+    }
+
+    /** What findEntities found when the application was built. */
+    private static List<Class<?>> readEntities() {
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        try (InputStream file = classLoader.getResourceAsStream(ENTITIES_FILE)) {
+            if (file == null) {
+                throw new IllegalStateException("FlashAPI: " + ENTITIES_FILE + " is missing. Build the application "
+                        + "again with the process-aot goal of Spring Boot.");
+            }
+            List<Class<?>> entities = new ArrayList<>();
+            new String(file.readAllBytes(), StandardCharsets.UTF_8).lines().filter(line -> !line.isBlank())
+                    .forEach(name -> entities.add(load(name)));
+            return entities;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Class<?> load(String name) {
+        return ClassUtils.resolveClassName(name, Thread.currentThread().getContextClassLoader());
     }
 
     private static EntityMetadata buildMetadata(Class<?> clazz, FlashProperties features, Predicate<Class<?>> hasService) {

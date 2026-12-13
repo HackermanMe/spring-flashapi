@@ -52,6 +52,13 @@ jobs:
           version=$(mvn help:evaluate -q -DforceStdout -Dexpression=project.version)
           mvn -f src/test/minimal-app/pom.xml test --batch-mode --no-transfer-progress \
             -Dflashapi.version="$version" -Dspring-boot.version=${{ matrix.boot }}
+          echo "FLASHAPI=$version" >> "$GITHUB_ENV"
+
+      - name: Entities enhanced by Hibernate
+        if: matrix.boot == '3.4.1'   # the plugin has the version of its Hibernate
+        run: >-
+          mvn -f src/test/minimal-app/pom.xml clean test -Penhanced --batch-mode --no-transfer-progress
+          -Dflashapi.version="$FLASHAPI"
 
   # the check that the protection of main requires
   test:

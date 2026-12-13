@@ -415,6 +415,7 @@ flashapi.websocket.enabled=true
 | [Cache](docs/cache.md) | Intelligent response caching |
 | [Rate Limiting](docs/rate-limiting.md) | Per-IP rate limiting |
 | [Running Several Instances](docs/scaling.md) | Sharing limits, cache and events through Redis or the database |
+| [Native Image](docs/native-image.md) | Building a GraalVM executable |
 | [Observability](docs/observability.md) | Correlation id, metrics per entity and operation, traces |
 | [Feature Guard](docs/feature-guard.md) | Record-count limits & SaaS plan enforcement |
 | [Search](docs/search.md) | Full-text search across fields |

@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.webhook;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import io.github.hackermanme.flashapi.json.Json;
 import io.github.hackermanme.flashapi.observability.Correlation;
 import io.micrometer.observation.Observation;
@@ -174,7 +175,7 @@ public final class WebhookDispatcher {
         Map<String, Object> map = new LinkedHashMap<>();
         for (FieldMetadata field : meta.visibleFields()) {
             try {
-                map.put(field.name(), field.javaField().get(entity));
+                map.put(field.name(), EntityFields.read(field.javaField(), entity));
             } catch (IllegalAccessException e) {
                 map.put(field.name(), null);
             }
@@ -184,7 +185,7 @@ public final class WebhookDispatcher {
 
     private String extractId(EntityMetadata meta, Object entity) {
         try {
-            Object id = meta.primaryKeyField().javaField().get(entity);
+            Object id = EntityFields.read(meta.primaryKeyField().javaField(), entity);
             return id != null ? id.toString() : "null";
         } catch (IllegalAccessException e) {
             return "unknown";

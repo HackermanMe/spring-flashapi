@@ -1,93 +1,84 @@
 package com.example.minimal;
 
-import io.github.hackermanme.flashapi.annotation.EnableFlashApi;
-import io.github.hackermanme.flashapi.annotation.FlashEntity;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.Id;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.SpringApplication;
+import org.springframework.context.ConfigurableApplicationContext;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "flashapi.idempotency.enabled=true", "flashapi.multi-tenancy.enabled=false"})
+/** Starts the application, or calls the one that -Dapp.url names: the native executable. */
 class MinimalAppTest {
 
-    @SpringBootApplication
-    @EnableFlashApi
-    static class App {
+    private static String url = System.getProperty("app.url");
+    private static ConfigurableApplicationContext app;
+
+    @BeforeAll
+    static void start() {
+        if (url != null) return;
+        app = SpringApplication.run(MinimalApp.class);
+        url = "http://localhost:" + app.getEnvironment().getProperty("local.server.port");
     }
 
-    @Entity
-    @FlashEntity(audit = true, webhook = true, cache = true, rateLimit = true)
-    public static class Book {
-        @Id
-        @GeneratedValue
-        private Long id;
-        @Column(nullable = false)
-        private String title;
-        private LocalDate published;
-
-        public Long getId() {
-            return id;
-        }
-
-        public void setId(Long id) {
-            this.id = id;
-        }
-
-        public String getTitle() {
-            return title;
-        }
-
-        public void setTitle(String title) {
-            this.title = title;
-        }
-
-        public LocalDate getPublished() {
-            return published;
-        }
-
-        public void setPublished(LocalDate published) {
-            this.published = published;
-        }
+    @AfterAll
+    static void stop() {
+        if (app != null) app.close();
     }
-
-    @Value("${local.server.port}")
-    private int port;
 
     @Test
     void theApiWorksWithoutAnyOptionalDependency() throws Exception {
-        var created = send("POST", "/api/books", "{\"title\":\"Dune\",\"published\":\"1965-08-01\"}");
+        assertThat(send("POST", "/api/authors", "{\"name\":\"Herbert\",\"biography\":\"Tacoma\"}").body()).contains("Herbert");
+        String author = send("GET", "/api/authors", null).body().replaceAll("(?s).*\"id\":(\\d+).*", "$1");
+
+        var created = send("POST", "/api/books",
+                "{\"title\":\"dune\",\"published\":\"1965-08-01\",\"authorId\":" + author + "}");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
-        assertThat(created.body()).contains("1965-08-01");
+        assertThat(created.body()).contains("1965-08-01").as("the hook ran").contains("Dune");
+        String book = "/api/books/" + created.body().replaceAll("(?s).*\"id\":(\\d+).*", "$1");
 
-        assertThat(send("GET", "/api/books?title.contains=Du", null).body()).contains("Dune");
-        assertThat(send("GET", "/api/books?format=csv", null).body()).contains("Dune");
-        assertThat(send("GET", "/api/docs/openapi.json", null).body()).contains("/api/books");
+        assertThat(send("GET", "/api/books?title.contains=Du&expand=author", null).body()).contains("Dune", "Herbert");
+        assertThat(send("GET", "/api/books/export?format=csv", null).body()).contains("Dune");
+        assertThat(send("GET", "/api/docs/openapi.json", null).body()).contains("/api/books", "published");
+        assertThat(send("GET", "/api/docs", null).body()).contains("swagger-ui");
 
-        var missing = send("GET", "/api/books/99", null);
+        var updated = send("PUT", book, "{\"title\":\"Dune II\"}");
+        assertThat(updated.statusCode()).as(updated.body()).isEqualTo(200);
+        assertThat(send("GET", book, null).body()).as("the change is in the database").contains("Dune II");
+        assertThat(send("GET", book + "/history", null).body()).contains("CREATE", "UPDATE", "Dune II");
+
+        assertThat(send("POST", "/api/books/bulk", "[{\"title\":\"a\"},{\"title\":\"b\"}]").statusCode()).isEqualTo(201);
+
+        var missing = send("GET", "/api/books/99999", null);
         assertThat(missing.statusCode()).isEqualTo(404);
-        assertThat(missing.body()).contains("\"instance\":\"/api/books/99\"").contains("\"code\":\"NOT_FOUND\"");
+        assertThat(missing.body()).contains("\"instance\":\"/api/books/99999\"", "\"code\":\"NOT_FOUND\"");
 
         var invalid = send("POST", "/api/books", "{\"published\":\"1965-08-01\"}");
         assertThat(invalid.statusCode()).as(invalid.body()).isBetween(400, 422);
+
+        var orphan = send("POST", "/api/books", "{\"title\":\"x\",\"authorId\":99999}");
+        assertThat(orphan.statusCode()).as(orphan.body()).isEqualTo(409);
+        assertThat(orphan.body()).contains("REFERENCE_CONFLICT");
+
+        assertThat(send("DELETE", book, null).statusCode()).isEqualTo(204);
+        assertThat(send("GET", book, null).statusCode()).isEqualTo(404);
+
+        assertThat(send("GET", "/api/authors/" + author, null).body()).contains("Herbert", "Tacoma");
+        assertThat(send("DELETE", "/api/authors/" + author, null).statusCode()).isEqualTo(204);
+        assertThat(send("GET", "/api/authors/" + author, null).statusCode()).isEqualTo(404);
+        assertThat(send("POST", "/api/authors/" + author + "/restore", null).statusCode()).isEqualTo(204);
+        assertThat(send("GET", "/api/authors/" + author, null).body()).contains("Herbert");
     }
 
     private HttpResponse<String> send(String method, String path, String body) throws Exception {
-        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url + path))
                 .header("Content-Type", "application/json")
-                .header("Idempotency-Key", method + path + (body == null ? "" : body.hashCode()))
+                .header("Idempotency-Key", System.nanoTime() + method)
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }

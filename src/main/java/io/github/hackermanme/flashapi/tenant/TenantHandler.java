@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.tenant;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
@@ -99,7 +100,7 @@ public final class TenantHandler {
                 if (field.getName().equals(name)) {
                     try {
                         field.setAccessible(true);
-                        return field.get(real);
+                        return EntityFields.read(field, real);
                     } catch (IllegalAccessException e) {
                         return null;
                     }

@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.counter;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,7 +73,7 @@ public final class CounterRegistry {
 
     private Object targetId(CounterDescriptor counter, Object sourceInstance) {
         try {
-            Object related = counter.relationJavaField().get(sourceInstance);
+            Object related = EntityFields.read(counter.relationJavaField(), sourceInstance);
             return related == null ? null : extractId(related);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("Cannot read relation " + counter.relationJavaField().getName(), e);

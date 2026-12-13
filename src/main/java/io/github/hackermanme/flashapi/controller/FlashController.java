@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.controller;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.stream.Collectors;
@@ -550,7 +551,7 @@ public final class FlashController {
         Map<String, Object> map = new LinkedHashMap<>();
         for (FieldMetadata field : fieldsToSerialize) {
             try {
-                map.put(field.name(), field.javaField().get(entity));
+                map.put(field.name(), EntityFields.read(field.javaField(), entity));
             } catch (IllegalAccessException e) {
                 map.put(field.name(), null);
             }

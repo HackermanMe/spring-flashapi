@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.autoconfigure;
 
+import io.github.hackermanme.flashapi.security.CurrentAuthentication;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import jakarta.persistence.EntityManagerFactory;
 import io.github.hackermanme.flashapi.ratelimit.RateLimitStore;
@@ -309,14 +310,14 @@ public class FlashAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public SecurityEvaluator flashSecurityEvaluator() {
-        if (isSpringSecurityPresent()) {
-            try {
-                Class<?> cls = Class.forName("io.github.hackermanme.flashapi.security.SpringSecurityEvaluator");
-                return (SecurityEvaluator) cls.getDeclaredConstructor().newInstance();
-            } catch (Exception ignored) {
-            }
+        return CurrentAuthentication.isSecurityPresent() ? SpringSecurity.evaluator() : new SecurityEvaluator();
+    }
+
+    /** Apart, because Spring Security is optional. */
+    private static final class SpringSecurity {
+        static SecurityEvaluator evaluator() {
+            return new io.github.hackermanme.flashapi.security.SpringSecurityEvaluator();
         }
-        return new SecurityEvaluator();
     }
 
     // opt-in: /health and /ready could clash with routes the application already has
@@ -340,7 +341,7 @@ public class FlashAutoConfiguration {
     public void onApplicationReady() {
         if (initialized) return;
         initialized = true;
-        String[] basePackages = resolveBasePackages();
+        String[] basePackages = EntityScanner.basePackages(context);
         if (basePackages.length == 0) {
             log.warn("FlashAPI: no base packages found. Add @EnableFlashApi(basePackages = \"...\") or place @EnableFlashApi on your main class.");
             return;
@@ -509,7 +510,7 @@ public class FlashAutoConfiguration {
     }
 
     private void warnIfSpringSecurityMayBlock() {
-        if (!isSpringSecurityPresent()) return;
+        if (!CurrentAuthentication.isSecurityPresent()) return;
 
         try {
             context.getBean("springSecurityFilterChain");
@@ -567,11 +568,7 @@ public class FlashAutoConfiguration {
     private void validateSecuritySetup(List<EntityMetadata> entities) {
         boolean anySecured = entities.stream()
                 .anyMatch(e -> e.entityClass().isAnnotationPresent(FlashSecured.class));
-        if (!anySecured) return;
-
-        try {
-            Class.forName("org.springframework.security.core.context.SecurityContextHolder");
-        } catch (ClassNotFoundException e) {
+        if (anySecured && !CurrentAuthentication.isSecurityPresent()) {
             throw new IllegalStateException(
                     "FlashAPI: @FlashSecured is used but Spring Security is not on the classpath. " +
                     "Add spring-boot-starter-security to your dependencies.");
@@ -704,33 +701,5 @@ public class FlashAutoConfiguration {
 
         ControllerScanner scanner = new ControllerScanner(handlerMapping, excludedPrefixes);
         return scanner.scan();
-    }
-
-    private boolean isSpringSecurityPresent() {
-        try {
-            Class.forName("org.springframework.security.core.context.SecurityContextHolder");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
-    }
-
-    private String[] resolveBasePackages() {
-        Map<String, Object> beans = context.getBeansWithAnnotation(EnableFlashApi.class);
-        for (Object bean : beans.values()) {
-            Class<?> beanClass = bean.getClass();
-            // Handle CGLIB proxies
-            if (beanClass.getName().contains("$$")) {
-                beanClass = beanClass.getSuperclass();
-            }
-            EnableFlashApi annotation = beanClass.getAnnotation(EnableFlashApi.class);
-            if (annotation != null) {
-                if (annotation.basePackages().length > 0) {
-                    return annotation.basePackages();
-                }
-                return new String[]{beanClass.getPackageName()};
-            }
-        }
-        return new String[]{};
     }
 }

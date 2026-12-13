@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.security;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
@@ -168,7 +169,7 @@ public class SecurityEvaluator {
 
         try {
             Field ownerField = metadata.ownerJavaField();
-            Object ownerValue = ownerField.get(entity);
+            Object ownerValue = EntityFields.read(ownerField, entity);
 
             if (ownerValue == null) {
                 return SecurityResult.FORBIDDEN;
@@ -297,10 +298,10 @@ public class SecurityEvaluator {
             return getter.invoke(entity);
         } catch (NoSuchMethodException e) {
             idField.setAccessible(true);
-            return idField.get(entity);
+            return EntityFields.read(idField, entity);
         } catch (java.lang.reflect.InvocationTargetException e) {
             idField.setAccessible(true);
-            return idField.get(entity);
+            return EntityFields.read(idField, entity);
         }
     }
 
