@@ -34,6 +34,7 @@ final class XlsxReader {
 
     private static final Logger log = LoggerFactory.getLogger(XlsxReader.class);
     private static final int MAX_COLUMNS = 16_384;
+    private static final int MAX_LINES = 1_048_576;
 
     private XlsxReader() {}
 
@@ -78,6 +79,7 @@ final class XlsxReader {
                     // rows left empty are absent from the file
                     String number = attributes.getValue("r");
                     int target = number == null ? line + 1 : Integer.parseInt(number);
+                    if (target > MAX_LINES) throw new FlashApiException(ErrorCode.FILE_UNREADABLE);
                     while (++line < target) rows.accept(List.of());
                     cells = new ArrayList<>();
                 }

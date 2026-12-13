@@ -586,7 +586,7 @@ public final class FlashController {
 
     private Set<String> parseExpand(String expandParam) {
         if (expandParam == null || expandParam.isBlank()) return Set.of();
-        return Set.of(expandParam.split(","));
+        return new LinkedHashSet<>(Arrays.asList(expandParam.split(",")));
     }
 
     private Pageable buildPageable(int page, int size, String sortParam) {

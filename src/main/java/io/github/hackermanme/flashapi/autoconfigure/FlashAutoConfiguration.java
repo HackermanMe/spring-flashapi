@@ -656,12 +656,11 @@ public class FlashAutoConfiguration {
             WebhookDispatcher webhookDispatcher = context.getBean(WebhookDispatcher.class);
             webhookDispatcher.setMetricsCollector(metricsCollector);
 
-            DashboardController controller = new DashboardController(
-                    metricsCollector, properties.getDashboard().getRole());
-
             String dashPath = properties.getDashboard().getPath();
             if (dashPath.endsWith("/")) dashPath = dashPath.substring(0, dashPath.length() - 1);
             if (!dashPath.startsWith("/")) dashPath = "/" + dashPath;
+            DashboardController controller = new DashboardController(
+                    metricsCollector, properties.getDashboard().getRole(), dashPath);
 
             var handleMetrics = DashboardController.class.getMethod("serveMetrics",
                     jakarta.servlet.http.HttpServletRequest.class,

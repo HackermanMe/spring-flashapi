@@ -79,6 +79,17 @@ final class LifecycleFixtures {
         private Instant deletedAt;
     }
 
+    @Entity(name = "Shelf")
+    @FlashEntity(lookupField = "label", importable = true)
+    public static class Shelf {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String label;
+        private Integer width;
+        @ManyToOne(fetch = FetchType.LAZY)
+        private Post post;
+    }
+
     @Entity(name = "Signal")
     @FlashEntity(webhook = true)
     public static class Signal {

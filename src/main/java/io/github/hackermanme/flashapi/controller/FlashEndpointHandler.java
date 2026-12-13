@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.HandlerMapping;
 
 import java.io.IOException;
 import java.util.Map;
@@ -63,24 +64,16 @@ public final class FlashEndpointHandler {
             case "create" -> controller.create(body != null ? body : Map.of());
             case "update" -> controller.update(extractId(request), body != null ? body : Map.of());
             case "delete" -> controller.delete(extractId(request));
-            case "restore" -> controller.restore(extractIdBeforeSegment(request, "restore"));
-            case "history" -> controller.history(extractIdBeforeSegment(request, "history"));
+            case "restore" -> controller.restore(extractId(request));
+            case "history" -> controller.history(extractId(request));
             default -> throw new IllegalStateException("Unknown operation: " + operation);
         };
     }
 
+    /** As Spring decoded it: an identifier can hold any character. */
     private Object extractId(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        String idStr = uri.substring(uri.lastIndexOf('/') + 1);
-        return convertId(idStr);
-    }
-
-    private Object extractIdBeforeSegment(HttpServletRequest request, String segment) {
-        String uri = request.getRequestURI();
-        int segmentIdx = uri.lastIndexOf("/" + segment);
-        String beforeSegment = uri.substring(0, segmentIdx);
-        String idStr = beforeSegment.substring(beforeSegment.lastIndexOf('/') + 1);
-        return convertId(idStr);
+        var variables = (Map<?, ?>) request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        return convertId((String) variables.get("id"));
     }
 
     private Object convertId(String raw) {

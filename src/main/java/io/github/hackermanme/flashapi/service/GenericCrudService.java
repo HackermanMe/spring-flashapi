@@ -522,6 +522,9 @@ public class GenericCrudService {
 
     private Predicate buildPredicate(CriteriaBuilder cb, Path<?> path,
                                      ParsedFilter filter, String value, Class<?> type) {
+        if (TEXT_OPERATORS.contains(filter.operator) && type != String.class) {
+            throw new FlashApiException(ErrorCode.UNSUPPORTED_FILTER, filter.fieldName + "." + filter.operator);
+        }
         try {
             return buildPredicate(cb, path, filter.operator, value, type);
         } catch (FlashApiException e) {
@@ -566,6 +569,8 @@ public class GenericCrudService {
     private static final Set<String> OPERATORS = Set.of(
             "eq", "neq", "gt", "gte", "lt", "lte",
             "contains", "startswith", "endswith", "isnull", "in");
+
+    private static final Set<String> TEXT_OPERATORS = Set.of("contains", "startswith", "endswith");
 
     private Object instantiate(EntityMetadata meta) {
         try {
