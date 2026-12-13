@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.bulk;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
@@ -145,7 +146,7 @@ public final class BulkHandler {
         Map<String, Object> map = new LinkedHashMap<>();
         for (FieldMetadata field : meta.visibleFields()) {
             try {
-                map.put(field.name(), field.javaField().get(entity));
+                map.put(field.name(), EntityFields.read(field.javaField(), entity));
             } catch (IllegalAccessException e) {
                 map.put(field.name(), null);
             }

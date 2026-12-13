@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.export;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import io.github.hackermanme.flashapi.audit.FlashDataExportedEvent;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
@@ -191,7 +192,7 @@ public final class ExportHandler {
     public static ExportColumn<Object> column(FieldMetadata field) {
         return new ExportColumn<>(field.name(), typeOf(ClassUtils.resolvePrimitiveIfNecessary(field.type())), row -> {
             try {
-                return field.javaField().get(row);
+                return EntityFields.read(field.javaField(), row);
             } catch (IllegalAccessException e) {
                 return null;
             }

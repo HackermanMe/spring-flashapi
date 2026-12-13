@@ -1,0 +1,4 @@
+org.springframework.aot.hint.RuntimeHintsRegistrar=\
+io.github.hackermanme.flashapi.aot.FlashRuntimeHints
+org.springframework.beans.factory.aot.BeanFactoryInitializationAotProcessor=\
+io.github.hackermanme.flashapi.aot.FlashAotProcessor

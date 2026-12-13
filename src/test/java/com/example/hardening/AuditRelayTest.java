@@ -111,6 +111,28 @@ class AuditRelayTest {
         assertThat((String) row.get("USER_AGENT")).startsWith("Payroll/xxx").hasSize(255);
     }
 
+    /** As applications write their own: nothing asks for a public class. */
+    private static final class ApiKey extends org.springframework.security.authentication.AbstractAuthenticationToken {
+        ApiKey() {
+            super(List.of());
+            setAuthenticated(true);
+        }
+
+        @Override public Object getCredentials() { return ""; }
+        @Override public Object getPrincipal() { return "robot"; }
+    }
+
+    @Test
+    void aPrivateAuthenticationClassStillHasAName() throws Exception {
+        mvc.perform(post("/api/payslips").header("X-Tenant-Id", "acme")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                        .authentication(new ApiKey()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"label\":\"key\",\"amount\":1}"))
+                .andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT performed_by FROM flash_audit_log ORDER BY id DESC LIMIT 1", String.class))
+                .isEqualTo("robot");
+    }
+
     @Test
     void nothingIsLostWhileTheSinkIsDown() throws Exception {
         List<Long> before = allIds();

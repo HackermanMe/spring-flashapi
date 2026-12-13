@@ -1,0 +1,37 @@
+name: Native image
+
+# about ten minutes: not on pull requests
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21'
+          distribution: 'graalvm-community'
+          cache: maven
+
+      - name: Build the native application
+        run: |
+          mvn clean install --batch-mode --no-transfer-progress -DskipTests
+          version=$(mvn help:evaluate -q -DforceStdout -Dexpression=project.version)
+          echo "FLASHAPI=$version" >> "$GITHUB_ENV"
+          mvn -f src/test/minimal-app/pom.xml clean package -Pnative,enhanced -DskipTests --batch-mode --no-transfer-progress \
+            -Dflashapi.version="$version"
+
+      - name: Test it
+        run: |
+          src/test/minimal-app/target/minimal-app --server.port=18099 &
+          timeout 30 sh -c 'until curl -s -o /dev/null http://localhost:18099/api/books; do sleep 0.5; done'
+          mvn -f src/test/minimal-app/pom.xml surefire:test --batch-mode --no-transfer-progress \
+            -Dflashapi.version="$FLASHAPI" -Dapp.url=http://localhost:18099

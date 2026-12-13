@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.relation;
 
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import io.github.hackermanme.flashapi.annotation.FlashHidden;
 import io.github.hackermanme.flashapi.annotation.FlashWriteOnly;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
@@ -65,7 +66,7 @@ public final class RelationExpander {
 
         for (FieldMetadata field : meta.visibleFields()) {
             try {
-                map.put(field.name(), field.javaField().get(entity));
+                map.put(field.name(), EntityFields.read(field.javaField(), entity));
             } catch (IllegalAccessException e) {
                 map.put(field.name(), null);
             }
@@ -86,7 +87,7 @@ public final class RelationExpander {
             if (!canAccess(target, many ? CrudOperation.LIST : CrudOperation.READ)) continue;
 
             try {
-                Object related = rel.javaField().get(entity);
+                Object related = EntityFields.read(rel.javaField(), entity);
                 if (related == null) {
                     map.put(expand, null);
                 } else if (related instanceof Collection<?> collection) {
@@ -118,7 +119,7 @@ public final class RelationExpander {
             Map<String, Object> map = new LinkedHashMap<>();
             for (FieldMetadata field : knownMeta.visibleFields()) {
                 try {
-                    map.put(field.name(), field.javaField().get(entity));
+                    map.put(field.name(), EntityFields.read(field.javaField(), entity));
                 } catch (IllegalAccessException e) {
                     map.put(field.name(), null);
                 }
@@ -133,7 +134,7 @@ public final class RelationExpander {
                 if (isRelationField(field)) continue;
                 if (field.isAnnotationPresent(FlashHidden.class)) continue;
                 if (field.isAnnotationPresent(FlashWriteOnly.class)) continue;
-                map.put(field.getName(), field.get(entity));
+                map.put(field.getName(), EntityFields.read(field, entity));
             } catch (IllegalAccessException e) {
                 map.put(field.getName(), null);
             }
