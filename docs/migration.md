@@ -59,6 +59,15 @@ ALTER TABLE flash_audit_log
 CREATE INDEX idx_audit_delivered ON flash_audit_log (delivered);
 ```
 
+#### 5. OpenAPI and JSON
+
+- `openapi.json` is no longer sent with `Access-Control-Allow-Origin: *`. If a page of another site reads it, allow this site in the CORS rules of your application.
+- Webhooks, WebSocket events and idempotency records no longer use the `ObjectMapper` of the application. HTTP responses still do.
+
+#### 6. Spring Boot 4
+
+The same artifact runs on Spring Boot 3 and 4, with nothing to change on the FlashAPI side.
+
 ---
 
 ## v1.x → v2.0.0

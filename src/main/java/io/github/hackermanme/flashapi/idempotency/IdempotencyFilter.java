@@ -51,7 +51,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         if (!isAsyncDispatch(request)) {
             byte[] body = request.getInputStream().readNBytes(maxBodySize + 1);
             if (body.length > maxBodySize) {
-                problems.write(response, new FlashApiException(ErrorCode.BODY_TOO_LARGE));
+                problems.write(request, response, new FlashApiException(ErrorCode.BODY_TOO_LARGE));
                 return;
             }
             request.setAttribute(IdempotencyInterceptor.ATTR_BODY, new String(body, StandardCharsets.UTF_8));

@@ -7,8 +7,19 @@ Get a fully-featured REST API from your JPA entities in under 5 minutes.
 | Requirement | Minimum Version |
 |-------------|----------------|
 | Java | 21+ |
-| Spring Boot | 3.2+ (tested with 3.2, 3.3, 3.4) |
+| Spring Boot | 3.2+ and 4.x, with the same artifact (see below) |
 | Spring Data JPA | Any JPA provider (Hibernate, EclipseLink) |
+
+Each change is tested with Spring Boot 3.4, 3.5 and 4.2:
+
+| Spring Boot | Jackson of the responses | Status |
+|-------------|--------------------------|--------|
+| 4.2 | 3 | tested |
+| 3.5 | 2 | tested |
+| 3.4 | 2 | tested, the version FlashAPI is built with |
+| 3.2, 3.3 | 2 | basic API checked, without the full test suite |
+
+On Spring Boot 4, `spring-boot-starter-web` is now called `spring-boot-starter-webmvc`. Both work.
 
 ## Installation
 

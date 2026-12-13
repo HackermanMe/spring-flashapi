@@ -1,7 +1,8 @@
 package io.github.hackermanme.flashapi.ratelimit.jdbc;
 
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import jakarta.persistence.EntityManagerFactory;
 import io.github.hackermanme.flashapi.ratelimit.RateLimitStore;
-import jakarta.persistence.EntityManager;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,8 +18,9 @@ public class JdbcRateLimitConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(RateLimitStore.class)
-    public JdbcRateLimitStore flashJdbcRateLimitStore(EntityManager entityManager,
+    public JdbcRateLimitStore flashJdbcRateLimitStore(EntityManagerFactory entityManagerFactory,
                                                       PlatformTransactionManager transactionManager) {
-        return new JdbcRateLimitStore(entityManager, transactionManager);
+        return new JdbcRateLimitStore(
+                SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), transactionManager);
     }
 }

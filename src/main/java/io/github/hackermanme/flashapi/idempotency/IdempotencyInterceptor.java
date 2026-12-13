@@ -66,18 +66,18 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         try {
             existing = idempotencyService.reserve(key, path, request.getMethod(), body);
         } catch (IdempotencyConflictException e) {
-            problems.write(response, new FlashApiException(ErrorCode.IDEMPOTENCY_CONFLICT));
+            problems.write(request, response, new FlashApiException(ErrorCode.IDEMPOTENCY_CONFLICT));
             return false;
         } catch (PersistenceException | DataIntegrityViolationException | ConcurrencyFailureException e) {
             // another request reserved the same key between the lookup and the insert
             log.debug("Could not reserve idempotency key '{}'", rawKey, e);
-            writeInProgress(response);
+            writeInProgress(request, response);
             return false;
         }
 
         if (existing.isPresent()) {
             if (existing.get().getResponseStatus() == IdempotencyService.PENDING) {
-                writeInProgress(response);
+                writeInProgress(request, response);
             } else {
                 replayResponse(response, existing.get());
             }
@@ -129,8 +129,8 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         }
     }
 
-    private void writeInProgress(HttpServletResponse response) throws IOException {
-        problems.write(response, new FlashApiException(ErrorCode.IDEMPOTENCY_IN_PROGRESS));
+    private void writeInProgress(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        problems.write(request, response, new FlashApiException(ErrorCode.IDEMPOTENCY_IN_PROGRESS));
     }
 
     // shortcut: responses are stored as UTF-8 text, binary responses would need a byte column

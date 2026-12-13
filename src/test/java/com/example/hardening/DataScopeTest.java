@@ -3,7 +3,7 @@ package com.example.hardening;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(classes = ConsumerApp.class, properties = "spring.datasource.url=jdbc:h2:mem:scope;DB_CLOSE_DELAY=-1")
-@AutoConfigureMockMvc
+@WithMockMvc
 class DataScopeTest {
 
     @Autowired MockMvc mvc;

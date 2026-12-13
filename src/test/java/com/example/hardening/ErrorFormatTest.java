@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "flashapi.idempotency.enabled=true",
         "flashapi.bulk.max-items=3"
 })
-@AutoConfigureMockMvc
+@WithMockMvc
 class ErrorFormatTest {
 
     enum Size { SMALL, LARGE }
@@ -204,6 +204,13 @@ class ErrorFormatTest {
     }
 
     @Test
+    void theInstanceIsThePathAsItWasSent() throws Exception {
+        mvc.perform(get(java.net.URI.create("/api/parcels/a%20b")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.instance").value("/api/parcels/a%20b"));
+    }
+
+    @Test
     void aReusedIdempotencyKeyIsAProblemToo() throws Exception {
         mvc.perform(json(post("/api/parcels"), "{\"label\":\"a\"}").header("Idempotency-Key", "k1"))
                 .andExpect(status().isCreated());
@@ -211,6 +218,7 @@ class ErrorFormatTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(422))
+                .andExpect(jsonPath("$.instance").value("/api/parcels"))
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"))
                 .andExpect(jsonPath("$.detail", containsString("autre requête")));
     }

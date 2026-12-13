@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
 import io.github.hackermanme.flashapi.controller.AuditEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
@@ -31,7 +32,7 @@ public class FlashExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ProblemDetail> handle(Exception failure) {
-        return ResponseEntity.of(errors.problem(failure)).build();
+    public ResponseEntity<ProblemDetail> handle(Exception failure, HttpServletRequest request) {
+        return ResponseEntity.of(errors.problem(failure, request)).build();
     }
 }

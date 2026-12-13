@@ -11,7 +11,7 @@
   <a href="https://github.com/HackermanMe/spring-flashapi/actions"><img src="https://img.shields.io/github/actions/workflow/status/HackermanMe/spring-flashapi/ci.yml?branch=main&style=flat-square&logo=github" alt="CI"></a>
   <a href="https://github.com/HackermanMe/spring-flashapi/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21+">
-  <img src="https://img.shields.io/badge/Spring%20Boot-3.2%2B-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 3.2+">
+  <img src="https://img.shields.io/badge/Spring%20Boot-3.2%2B%20%7C%204.x-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 3.2+ and 4.x">
 </p>
 
 ---
@@ -435,7 +435,7 @@ flashapi.websocket.enabled=true
 ## Requirements
 
 - Java 21+
-- Spring Boot 3.2+
+- Spring Boot 3.2+ or 4.x ([tested versions](docs/getting-started.md#requirements))
 - Spring Data JPA (Hibernate or any JPA provider)
 
 ## Building from source

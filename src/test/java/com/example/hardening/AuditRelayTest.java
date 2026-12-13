@@ -12,7 +12,7 @@ import jakarta.persistence.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:auditrelay;DB_CLOSE_DELAY=-1",
         "flashapi.audit.chain-secret=only-the-auditors-know"
 })
-@AutoConfigureMockMvc
+@WithMockMvc
 class AuditRelayTest {
 
     @Entity(name = "Payslip")
@@ -94,6 +94,12 @@ class AuditRelayTest {
     private JsonNode verify() throws Exception {
         return new ObjectMapper().readTree(mvc.perform(get("/api/audit/verify").with(user("boss").roles("ADMIN")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    @Test
+    void theVerificationIsDocumented() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/docs/openapi.json"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/audit/verify'].get").exists());
     }
 
     @Test

@@ -1,12 +1,13 @@
 package io.github.hackermanme.flashapi.idempotency;
 
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import jakarta.persistence.EntityManagerFactory;
+import io.github.hackermanme.flashapi.json.Json;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.exception.ProblemWriter;
 import org.springframework.context.MessageSource;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hackermanme.flashapi.tenant.TenantResolver;
-import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -51,33 +52,35 @@ public class IdempotencyAutoConfiguration implements WebMvcConfigurer {
 
         @Bean
         @ConditionalOnMissingBean(IdempotencyStore.class)
-        JpaIdempotencyStore flashJpaIdempotencyStore(EntityManager entityManager) {
+        JpaIdempotencyStore flashJpaIdempotencyStore(EntityManagerFactory entityManagerFactory) {
             // built here: the application's repository scan does not cover this package
             return new JpaIdempotencyStore(
-                    new JpaRepositoryFactory(entityManager).getRepository(IdempotencyRepository.class));
+                    new JpaRepositoryFactory(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory)).getRepository(IdempotencyRepository.class));
         }
     }
 
     @Bean
-    public IdempotencyService idempotencyService(ObjectProvider<IdempotencyStore> store, ObjectMapper objectMapper,
+    public IdempotencyService idempotencyService(ObjectProvider<IdempotencyStore> store,
                                                  IdempotencyProperties properties) {
         return new IdempotencyService(store.getIfAvailable(() -> {
             throw new IllegalStateException("FlashAPI: flashapi.idempotency.store="
                     + properties.getStore().name().toLowerCase(java.util.Locale.ROOT)
                     + " needs spring-boot-starter-data-redis");
-        }), objectMapper, properties);
+        }), Json.MAPPER, properties);
     }
 
     @Bean
     public IdempotencyInterceptor idempotencyInterceptor(IdempotencyService service,
                                                          ObjectProvider<TenantResolver> tenantResolver,
-                                                         EntityManager entityManager, ProblemWriter problems) {
-        return new IdempotencyInterceptor(service, tenantResolver, entityManager, problems);
+                                                         EntityManagerFactory entityManagerFactory,
+                                                         ProblemWriter problems) {
+        return new IdempotencyInterceptor(service, tenantResolver,
+                SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory), problems);
     }
 
     @Bean
-    ProblemWriter flashProblemWriter(MessageSource messages, ObjectMapper json) {
-        return new ProblemWriter(new ErrorMessages(messages), json);
+    ProblemWriter flashProblemWriter(MessageSource messages) {
+        return new ProblemWriter(new ErrorMessages(messages), Json.MAPPER);
     }
 
     @Bean

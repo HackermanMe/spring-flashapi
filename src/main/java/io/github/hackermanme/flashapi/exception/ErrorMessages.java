@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.exception;
 
+import java.net.URI;
+import java.net.URISyntaxException;
+import jakarta.servlet.http.HttpServletRequest;
 import io.github.hackermanme.flashapi.observability.Correlation;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.OptimisticLockException;
@@ -66,10 +69,12 @@ public final class ErrorMessages {
         return new MessageFormat(texts.getString(code.name()), locale).format(args);
     }
 
-    public ProblemDetail problem(Throwable thrown) {
+    public ProblemDetail problem(Throwable thrown, HttpServletRequest request) {
         Failure failure = explain(thrown);
         ProblemDetail problem = ProblemDetail.forStatus(failure.code().status());
         problem.setDetail(failure.message());
+        // Spring only fills it itself up to version 6
+        problem.setInstance(instance(request.getRequestURI()));
         problem.setProperty("code", failure.code());
         // the name this text had before 4.0
         problem.setProperty("error", failure.message());
@@ -77,6 +82,14 @@ public final class ErrorMessages {
         if (!failure.details().isEmpty()) problem.setProperty("details", failure.details());
         failure.properties().forEach(problem::setProperty);
         return problem;
+    }
+
+    private static URI instance(String path) {
+        try {
+            return new URI(path);
+        } catch (URISyntaxException tolerated) {
+            return null; // a server can be set to accept characters that a URI does not
+        }
     }
 
     public Failure explain(Throwable thrown) {

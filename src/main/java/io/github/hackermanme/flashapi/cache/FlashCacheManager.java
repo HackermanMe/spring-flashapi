@@ -29,7 +29,7 @@ public final class FlashCacheManager {
             // entries are [expiresAtMillis, value]: Spring's Cache abstraction has no per-entry TTL
             if (wrapper == null || !(wrapper.get() instanceof List<?> entry)) return null;
             if (((Number) entry.get(0)).longValue() < System.currentTimeMillis()) {
-                cache.evict(key);
+                cache.evictIfPresent(key);
                 return null;
             }
             return entry.get(1);
@@ -58,7 +58,7 @@ public final class FlashCacheManager {
         try {
             Cache cache = cacheManager.getCache(cacheName(meta));
             if (cache != null) {
-                cache.clear();
+                cache.invalidate(); // clear() may be deferred: the next read would still see the old entry
                 log.debug("FlashAPI: cache evicted for {}", meta.entityName());
             }
         } catch (Exception e) {
@@ -71,7 +71,7 @@ public final class FlashCacheManager {
         try {
             Cache cache = cacheManager.getCache(cacheName(meta));
             if (cache != null) {
-                cache.evict(key);
+                cache.evictIfPresent(key);
             }
         } catch (Exception e) {
             log.warn("FlashAPI: cache eviction failed for {}/{}, bypassing: {}", meta.entityName(), key, e.getMessage());

@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:imports;DB_CLOSE_DELAY=-1",
         "flashapi.import.max-rows=20"
 })
-@AutoConfigureMockMvc
+@WithMockMvc
 class ImportTest {
 
     enum Status { ACTIVE, CLOSED }
@@ -132,6 +132,13 @@ class ImportTest {
 
     private long count() {
         return jdbc.queryForObject("select count(*) from article", Long.class);
+    }
+
+    @Test
+    void theImportDatasetIsDocumented() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/docs/openapi.json"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/imports/renames'].post.requestBody").exists())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/imports/renames/template'].get").exists());
     }
 
     @Test

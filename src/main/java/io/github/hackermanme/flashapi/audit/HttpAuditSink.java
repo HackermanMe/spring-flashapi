@@ -1,8 +1,7 @@
 package io.github.hackermanme.flashapi.audit;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
+import io.github.hackermanme.flashapi.json.Json;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import java.io.IOException;
 import java.net.URI;
@@ -21,8 +20,7 @@ public final class HttpAuditSink implements AuditSink {
     private final String source;
     private final Duration timeout;
     private final HttpClient client;
-    private final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json()
-            .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+    private final ObjectMapper mapper = Json.MAPPER;
 
     /**
      * @param authorization value of the Authorization header, null for none
