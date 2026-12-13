@@ -264,7 +264,7 @@ class RedisOutageTest {
         try (var app = new SpringApplicationBuilder(ConsumerApp.class).run("--server.port=0",
                 "--spring.datasource.url=jdbc:h2:mem:outage;DB_CLOSE_DELAY=-1",
                 "--spring.data.redis.url=redis://" + redis.getHost() + ":" + redis.getBindPort(),
-                "--spring.data.redis.timeout=300ms", "--spring.cache.type=redis",
+                "--spring.data.redis.timeout=2s", "--spring.cache.type=redis",
                 "--flashapi.rate-limit.store=redis", "--flashapi.websocket.relay=redis",
                 "--flashapi.idempotency.enabled=true", "--flashapi.idempotency.store=redis")) {
             assertThat(send(app, "GET", "/api/meters", null).statusCode()).isEqualTo(200);
