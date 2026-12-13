@@ -4,7 +4,7 @@ import io.github.hackermanme.flashapi.tenant.IssuerTenantResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "flashapi.tenant.source=jwt-claim",
         "flashapi.tenant.claim=org"
 })
-@AutoConfigureMockMvc
+@WithMockMvc
 class TenantSourceTest {
 
     @Autowired MockMvc mvc;

@@ -24,6 +24,7 @@ The spec is built from the same `EntityMetadata` used for route registration **p
 - **Bulk operations** -- POST/PUT/DELETE on `/{entity}/bulk`
 - **Soft delete restore** -- `POST /{entity}/{id}/restore` (when `softDelete = true`)
 - **Audit history** -- `GET /{entity}/{id}/history` (when audit is enabled)
+- **Datasets** -- exports, imports and background exports (`/exports/...`, `/imports/...`), `/audit/verify` when enabled
 - **Schemas** -- `{Entity}Response`, `{Entity}ListResponse`, `{Entity}CreateInput`, `{Entity}UpdateInput`
 - **Field types** -- mapped from Java types (see table below)
 - **Required fields** -- non-nullable fields marked as `required` in create input
@@ -91,7 +92,7 @@ flashapi.openapi.enabled=false
 
 1. At startup, `OpenApiGenerator` builds the spec from all registered `EntityMetadata`.
 2. The resulting JSON is generated once and cached in memory (volatile field, lazy-serialized).
-3. Swagger UI HTML is served inline -- it loads the Swagger UI bundle from the unpkg CDN (`https://unpkg.com/swagger-ui-dist@5`). No JAR-bundled assets, no `springdoc` or `swagger-core` dependency required.
+3. Swagger UI HTML is served inline -- it loads the Swagger UI bundle from the unpkg CDN (`https://unpkg.com/swagger-ui-dist`, pinned version). No JAR-bundled assets, no `springdoc` or `swagger-core` dependency required.
 4. The spec URL is resolved relative to the UI path, so custom `docs-path` values work automatically.
 
 ## Type Mapping
@@ -257,14 +258,14 @@ Everything in one place. One Swagger UI. Zero extra dependencies.
 
 ## Swagger UI CDN Details
 
-Swagger UI assets are loaded from `https://unpkg.com/swagger-ui-dist@5`:
+Swagger UI assets are loaded from `https://unpkg.com/swagger-ui-dist@5.36.0`:
 - `swagger-ui.css`
 - `swagger-ui-bundle.js`
 
 This means:
 - No additional Maven/Gradle dependency needed.
-- The UI always uses the latest Swagger UI 5.x patch.
-- Requires internet access from the browser (not the server). For air-gapped environments, self-host the assets and override the HTML template by providing your own `OpenApiController` bean.
+- The version is pinned and the browser checks the hash of each file (`integrity`): a file altered on the CDN does not run. The version moves with the releases of FlashAPI.
+- Requires internet access from the browser (not the server). For air-gapped environments, serve your own page with Swagger UI and point it to `openapi.json`.
 
 ## FAQ
 
@@ -284,4 +285,7 @@ A: Yes. The spec URL is resolved relative to the request URI. If your app is beh
 A: The spec scales linearly. 50 entities produce roughly 5000 lines of JSON. Swagger UI handles this without issues. The in-memory footprint is a single cached String.
 
 **Q: Can I change the Swagger UI version?**
-A: Not via configuration. The CDN URL is hardcoded to `swagger-ui-dist@5`. To pin a specific version, provide a custom `OpenApiController` bean that overrides `serveUi`.
+A: Not via configuration. Serve your own page and point it to `openapi.json`.
+
+**Q: Can a page of another site read the spec?**
+A: Only if the CORS rules of your application allow it. Up to 3.x the spec was sent with `Access-Control-Allow-Origin: *`.

@@ -11,7 +11,7 @@ import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(classes = {ConsumerApp.class, ExportDatasetTest.Reports.class},
         properties = {"spring.datasource.url=jdbc:h2:mem:datasets;DB_CLOSE_DELAY=-1", "flashapi.tenant.source=header"})
-@AutoConfigureMockMvc
+@WithMockMvc
 class ExportDatasetTest {
 
     private static final int MANY = 120_000;
@@ -93,6 +93,13 @@ class ExportDatasetTest {
         if (jdbc.queryForObject("select count(*) from team", Long.class) < MANY) {
             jdbc.update("insert into team(name) select 'team-' || x from system_range(1, " + MANY + ")");
         }
+    }
+
+    @Test
+    void theDatasetIsDocumented() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/docs/openapi.json"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/exports/balances'].get.parameters[*].name").value(org.hamcrest.Matchers.contains("format", "rows")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/exports/jobs']").doesNotExist());
     }
 
     @Test

@@ -1,6 +1,6 @@
 package io.github.hackermanme.flashapi.redis;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.hackermanme.flashapi.json.Json;
 import io.github.hackermanme.flashapi.idempotency.IdempotencyStore;
 import io.github.hackermanme.flashapi.ratelimit.RateLimitStore;
 import io.github.hackermanme.flashapi.websocket.EventRelay;
@@ -35,8 +35,8 @@ public class FlashRedisConfiguration {
     @Bean
     @ConditionalOnMissingBean(IdempotencyStore.class)
     @ConditionalOnProperty(name = "flashapi.idempotency.store", havingValue = "redis")
-    public RedisIdempotencyStore flashRedisIdempotencyStore(RedisConnectionFactory connections, ObjectMapper json) {
-        return new RedisIdempotencyStore(new StringRedisTemplate(connections), prefix + "idempotency:", json);
+    public RedisIdempotencyStore flashRedisIdempotencyStore(RedisConnectionFactory connections) {
+        return new RedisIdempotencyStore(new StringRedisTemplate(connections), prefix + "idempotency:", Json.MAPPER);
     }
 
     @Bean

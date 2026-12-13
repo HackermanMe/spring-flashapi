@@ -67,7 +67,7 @@ spring.web.cors.allowed-methods=GET,POST,PUT,DELETE
 
 ## JSON Serialization
 
-FlashAPI uses the application's `ObjectMapper`. Customize it via Spring Boot properties.
+The HTTP responses use the JSON converter of the application: Jackson 2 on Spring Boot 3, Jackson 3 on Spring Boot 4. Customize it via Spring Boot properties. Webhooks and WebSocket events do not follow these settings: they always carry ISO 8601 dates.
 
 ### Date format
 

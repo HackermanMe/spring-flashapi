@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.openapi;
 
+import org.springframework.web.util.JavaScriptUtils;
+import org.springframework.web.util.HtmlUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
@@ -10,11 +12,18 @@ import java.util.Map;
 
 public final class OpenApiController {
 
+    // pinned with their hashes: the browser refuses a file that the CDN would have changed
+    private static final String SWAGGER_UI = "https://unpkg.com/swagger-ui-dist@5.36.0/";
+    private static final String CSS_HASH = "sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc";
+    private static final String JS_HASH = "sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+";
+
     private final Map<String, Object> spec;
+    private final String docsPath;
     private volatile String cachedJson;
 
-    public OpenApiController(Map<String, Object> spec) {
+    public OpenApiController(Map<String, Object> spec, String docsPath) {
         this.spec = spec;
+        this.docsPath = docsPath;
     }
 
     public ResponseEntity<String> serveSpec(HttpServletRequest request, HttpServletResponse response) {
@@ -23,7 +32,6 @@ public final class OpenApiController {
         }
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_JSON)
-                .header("Access-Control-Allow-Origin", "*")
                 .body(cachedJson);
     }
 
@@ -31,8 +39,9 @@ public final class OpenApiController {
         response.setContentType(MediaType.TEXT_HTML_VALUE);
         response.setCharacterEncoding("UTF-8");
 
-        String basePath = request.getRequestURI().replace("/index.html", "").replaceAll("/+$", "");
-        String specUrl = basePath + "/openapi.json";
+        // never from the request URI: it can carry a script after a semicolon
+        String specUrl = JavaScriptUtils.javaScriptEscape(request.getContextPath() + docsPath + "/openapi.json")
+                .replace("\\/", "/");
 
         String title = "FlashAPI";
         if (spec.get("info") instanceof Map<?,?> info && info.get("title") instanceof String t) {
@@ -46,7 +55,7 @@ public final class OpenApiController {
                     <meta charset="UTF-8">
                     <title>%s — API Documentation</title>
                     <link rel="icon" type="image/svg+xml" href="https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/assets/favicon.svg">
-                    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+                    <link rel="stylesheet" href="%s" integrity="%s" crossorigin="anonymous">
                     <style>
                         body { margin: 0; padding: 0; }
                         #swagger-ui { max-width: 1200px; margin: 0 auto; }
@@ -54,7 +63,7 @@ public final class OpenApiController {
                 </head>
                 <body>
                     <div id="swagger-ui"></div>
-                    <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+                    <script src="%s" integrity="%s" crossorigin="anonymous"></script>
                     <script>
                         SwaggerUIBundle({
                             url: '%s',
@@ -65,7 +74,8 @@ public final class OpenApiController {
                     </script>
                 </body>
                 </html>
-                """.formatted(title, specUrl);
+                """.formatted(HtmlUtils.htmlEscape(title), SWAGGER_UI + "swagger-ui.css", CSS_HASH,
+                SWAGGER_UI + "swagger-ui-bundle.js", JS_HASH, specUrl);
 
         response.getWriter().write(html);
         response.flushBuffer();

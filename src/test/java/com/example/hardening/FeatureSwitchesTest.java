@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -40,7 +40,7 @@ class FeatureSwitchesTest {
             "flashapi.rate-limit.enabled=false",
             "flashapi.cache.enabled=false"
     })
-    @AutoConfigureMockMvc
+    @WithMockMvc
     class EverythingOff {
 
         @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mapping;
@@ -83,7 +83,7 @@ class FeatureSwitchesTest {
     @Nested
     @SpringBootTest(classes = ConsumerApp.class,
             properties = "spring.datasource.url=jdbc:h2:mem:optout;DB_CLOSE_DELAY=-1")
-    @AutoConfigureMockMvc
+    @WithMockMvc
     class PerEntity {
 
         @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mapping;

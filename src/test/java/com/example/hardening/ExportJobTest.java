@@ -11,7 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "flashapi.export.background.threshold=10",
         "flashapi.export.background.max-per-user=2"
 })
-@AutoConfigureMockMvc
+@WithMockMvc
 class ExportJobTest {
 
     @TempDir static Path directory;
@@ -135,6 +135,14 @@ class ExportJobTest {
         ExportJobFinishedEvent event = FINISHED.poll(10, TimeUnit.SECONDS);
         assertThat(event).as("finished event").isNotNull();
         return event.job();
+    }
+
+    @Test
+    void theJobsAreDocumented() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/docs/openapi.json"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/exports/jobs'].get").exists())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/exports/jobs/{id}'].get").exists())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.paths['/api/exports/jobs/{id}/file'].get").exists());
     }
 
     @Test

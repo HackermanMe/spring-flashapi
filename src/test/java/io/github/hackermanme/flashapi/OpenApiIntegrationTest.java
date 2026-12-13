@@ -2,7 +2,7 @@ package io.github.hackermanme.flashapi;
 
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(classes = TestApplication.class)
-@AutoConfigureMockMvc
+@WithMockMvc
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class OpenApiIntegrationTest {
@@ -123,5 +123,29 @@ class OpenApiIntegrationTest {
         mvc.perform(get("/api/docs/openapi.json"))
                 .andExpect(jsonPath("$.paths['/api/categories']").exists())
                 .andExpect(jsonPath("$.components.schemas.CategoryResponse").exists());
+    }
+
+    @Test
+    void theUrlOfTheRequestCannotInjectAScript() throws Exception {
+        // what follows a semicolon does not count when Spring looks for the handler
+        mvc.perform(get(java.net.URI.create("/api/docs;x='-alert(1)-'")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("alert(1)"))));
+    }
+
+    @Test
+    void theScriptsOfTheUiAreThoseThatWereChecked() throws Exception {
+        String html = mvc.perform(get("/api/docs")).andReturn().getResponse().getContentAsString();
+        var cdn = java.util.regex.Pattern.compile("<(?:script|link rel=\"stylesheet\")[^>]*unpkg[^>]*>").matcher(html);
+        int count = 0;
+        for (; cdn.find(); count++) {
+            org.assertj.core.api.Assertions.assertThat(cdn.group()).contains("integrity=\"sha384-", "crossorigin");
+        }
+        org.assertj.core.api.Assertions.assertThat(count).isEqualTo(2);
+    }
+
+    @Test
+    void theSpecFollowsTheCorsRulesOfTheApplication() throws Exception {
+        mvc.perform(get("/api/docs/openapi.json").header("Origin", "https://elsewhere.example"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
 }

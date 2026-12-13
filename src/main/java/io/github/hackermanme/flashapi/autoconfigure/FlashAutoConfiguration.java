@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.autoconfigure;
 
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import jakarta.persistence.EntityManagerFactory;
 import io.github.hackermanme.flashapi.ratelimit.RateLimitStore;
 import io.github.hackermanme.flashapi.ratelimit.MemoryRateLimitStore;
 import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
@@ -104,10 +106,11 @@ public class FlashAutoConfiguration {
     private final EntityManager entityManager;
 
     public FlashAutoConfiguration(ApplicationContext context, FlashProperties properties,
-                                  EntityManager entityManager) {
+                                  EntityManagerFactory entityManagerFactory) {
         this.context = context;
         this.properties = properties;
-        this.entityManager = entityManager;
+        // Spring 7 only offers an EntityManager to inject once the factory exists, and filters are created before
+        this.entityManager = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory);
     }
 
     @Bean
@@ -442,7 +445,9 @@ public class FlashAutoConfiguration {
                 entities.size(), properties.getBasePath());
 
         if (properties.getOpenapi().isEnabled()) {
-            registerOpenApiRoutes(entities);
+            boolean exports = properties.getExport().isEnabled();
+            registerOpenApiRoutes(entities, new OpenApiGenerator.Extras(exports ? datasets : List.of(),
+                    properties.getImport().isEnabled() ? imports : List.of(), exports && jobs != null, chain != null));
         }
 
         if (properties.getDashboard().isEnabled()) {
@@ -573,7 +578,7 @@ public class FlashAutoConfiguration {
         }
     }
 
-    private void registerOpenApiRoutes(List<EntityMetadata> entities) {
+    private void registerOpenApiRoutes(List<EntityMetadata> entities, OpenApiGenerator.Extras extras) {
         try {
             RequestMappingHandlerMapping handlerMapping = context.getBean(
                     "requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
@@ -584,7 +589,7 @@ public class FlashAutoConfiguration {
                         controllerEndpoints.size());
             }
 
-            OpenApiGenerator generator = new OpenApiGenerator(properties, entities, controllerEndpoints);
+            OpenApiGenerator generator = new OpenApiGenerator(properties, entities, controllerEndpoints, extras);
             Map<String, Object> spec = generator.generate();
 
             // Apply registered customizers
@@ -600,11 +605,10 @@ public class FlashAutoConfiguration {
                 log.warn("FlashAPI: error applying OpenAPI customizers", e);
             }
 
-            OpenApiController controller = new OpenApiController(spec);
-
             String docsPath = properties.getOpenapi().getDocsPath();
             if (docsPath.endsWith("/")) docsPath = docsPath.substring(0, docsPath.length() - 1);
             if (!docsPath.startsWith("/")) docsPath = "/" + docsPath;
+            OpenApiController controller = new OpenApiController(spec, docsPath);
 
             var handleSpec = OpenApiController.class.getMethod("serveSpec",
                     jakarta.servlet.http.HttpServletRequest.class,

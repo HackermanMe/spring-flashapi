@@ -1,8 +1,8 @@
 package io.github.hackermanme.flashapi.websocket;
 
+import io.github.hackermanme.flashapi.json.Json;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
@@ -10,7 +10,6 @@ import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -29,8 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class FlashWebSocketHandler extends TextWebSocketHandler implements FlashEventBroadcaster {
 
     private static final Logger log = LoggerFactory.getLogger(FlashWebSocketHandler.class);
-    private static final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json()
-            .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+    private static final ObjectMapper mapper = Json.MAPPER;
 
     private static final int SEND_TIMEOUT_MILLIS = 10_000;
     private static final int SEND_BUFFER_BYTES = 512 * 1024;

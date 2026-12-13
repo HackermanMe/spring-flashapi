@@ -1,5 +1,6 @@
 package io.github.hackermanme.flashapi.webhook;
 
+import io.github.hackermanme.flashapi.json.Json;
 import io.github.hackermanme.flashapi.observability.Correlation;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -15,8 +16,6 @@ import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -38,9 +37,7 @@ public final class WebhookDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookDispatcher.class);
 
-    // Spring's builder registers the date and Java 8 modules found on the classpath
-    private final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json()
-            .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+    private final ObjectMapper mapper = Json.MAPPER;
     private final List<String> urls;
     private final int maxRetries;
     private final Duration timeout;

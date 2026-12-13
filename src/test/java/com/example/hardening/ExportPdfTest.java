@@ -8,7 +8,7 @@ import io.github.hackermanme.flashapi.export.ExportColumn;
 import io.github.hackermanme.flashapi.export.ExportDataset;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import support.WithMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "spring.datasource.url=jdbc:h2:mem:pdf;DB_CLOSE_DELAY=-1",
         "flashapi.tenant.trust-header=true"
 })
-@AutoConfigureMockMvc
+@WithMockMvc
 class ExportPdfTest {
 
     record Line(String label, BigDecimal amount, LocalDate day, boolean paid) {}

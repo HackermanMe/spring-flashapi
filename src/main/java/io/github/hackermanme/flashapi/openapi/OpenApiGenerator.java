@@ -1,5 +1,7 @@
 package io.github.hackermanme.flashapi.openapi;
 
+import io.github.hackermanme.flashapi.dataimport.ImportDataset;
+import io.github.hackermanme.flashapi.export.ExportDataset;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.autoconfigure.FlashProperties;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
@@ -17,6 +19,13 @@ public final class OpenApiGenerator {
     private final FlashProperties properties;
     private final List<EntityMetadata> entities;
     private final List<ControllerEndpoint> controllerEndpoints;
+    private final Extras extras;
+
+    /** The endpoints that do not belong to an entity. */
+    public record Extras(List<ExportDataset<?>> exports, List<ImportDataset> imports, boolean exportJobs,
+                         boolean auditVerification) {
+        static final Extras NONE = new Extras(List.of(), List.of(), false, false);
+    }
 
     public OpenApiGenerator(FlashProperties properties, List<EntityMetadata> entities) {
         this(properties, entities, List.of());
@@ -24,6 +33,12 @@ public final class OpenApiGenerator {
 
     public OpenApiGenerator(FlashProperties properties, List<EntityMetadata> entities,
                             List<ControllerEndpoint> controllerEndpoints) {
+        this(properties, entities, controllerEndpoints, Extras.NONE);
+    }
+
+    public OpenApiGenerator(FlashProperties properties, List<EntityMetadata> entities,
+                            List<ControllerEndpoint> controllerEndpoints, Extras extras) {
+        this.extras = extras;
         this.properties = properties;
         this.entities = entities;
         this.controllerEndpoints = controllerEndpoints;
@@ -35,6 +50,7 @@ public final class OpenApiGenerator {
         spec.put("info", buildInfo());
 
         Map<String, Object> paths = buildPaths();
+        addExtras(paths);
         Map<String, Object> schemas = buildSchemas();
         schemas.put("Problem", buildProblemSchema());
         documentErrors(paths);
@@ -238,11 +254,56 @@ public final class OpenApiGenerator {
         return Map.of("type", "object", "properties", props);
     }
 
-    private Map<String, Object> buildImportOperation(EntityMetadata meta) {
+    private void addExtras(Map<String, Object> paths) {
+        String basePath = normalizePath(properties.getBasePath());
+        for (ExportDataset<?> dataset : extras.exports()) {
+            List<Object> parameters = new ArrayList<>();
+            parameters.add(formatParam());
+            for (String filter : new TreeSet<>(dataset.filters())) {
+                parameters.add(Map.of("name", filter, "in", "query", "required", false,
+                        "schema", Map.of("type", "string")));
+            }
+            paths.put(basePath + "/exports/" + dataset.id(), get("Export " + dataset.id(),
+                    "exportDataset_" + dataset.id(), "Exports", parameters, "File download"));
+        }
+        if (extras.exportJobs()) {
+            String jobs = basePath + "/exports/jobs";
+            var id = Map.of("name", "id", "in", "path", "required", true, "schema", Map.of("type", "string"));
+            paths.put(jobs, get("Background exports of the current user", "listExportJobs", "Exports",
+                    List.of(), "The exports"));
+            paths.put(jobs + "/{id}", get("Progress of a background export", "getExportJob", "Exports",
+                    List.of(id), "The export"));
+            paths.put(jobs + "/{id}/file", get("File of a finished background export", "downloadExportJob", "Exports",
+                    List.of(id), "File download"));
+        }
+        for (ImportDataset dataset : extras.imports()) {
+            String path = basePath + "/imports/" + dataset.id();
+            paths.put(path, buildImportOperation(dataset.id(), "importDataset_" + dataset.id(), "Imports"));
+            paths.put(path + "/template",
+                    buildImportTemplateOperation("importDatasetTemplate_" + dataset.id(), "Imports"));
+        }
+        if (extras.auditVerification()) {
+            paths.put(basePath + "/audit/verify", get("Check that the audit trail was not altered", "verifyAudit",
+                    "Audit", List.of(), "Result of the check"));
+        }
+    }
+
+    private static Map<String, Object> get(String summary, String operationId, String tag, List<?> parameters,
+                                           String result) {
+        return Map.of("get", Map.of("summary", summary, "operationId", operationId, "tags", List.of(tag),
+                "parameters", parameters, "responses", Map.of("200", Map.of("description", result))));
+    }
+
+    private static Map<String, Object> formatParam() {
+        return Map.of("name", "format", "in", "query", "required", true,
+                "schema", Map.of("type", "string", "enum", List.of("csv", "xlsx", "pdf")));
+    }
+
+    private Map<String, Object> buildImportOperation(String name, String operationId, String tag) {
         return Map.of("post", Map.of(
-                "summary", "Import " + meta.entityName() + " from a CSV or XLSX file",
-                "operationId", "import" + meta.entityName(),
-                "tags", List.of(meta.entityName()),
+                "summary", "Import " + name + " from a CSV or XLSX file",
+                "operationId", operationId,
+                "tags", List.of(tag),
                 "parameters", List.of(
                         choice("dryRun", "false", "true"), choice("mode", "all", "partial"),
                         choice("report", "json", "csv")),
@@ -255,11 +316,11 @@ public final class OpenApiGenerator {
         ));
     }
 
-    private Map<String, Object> buildImportTemplateOperation(EntityMetadata meta) {
+    private Map<String, Object> buildImportTemplateOperation(String operationId, String tag) {
         return Map.of("get", Map.of(
                 "summary", "Empty file to fill in and import",
-                "operationId", "importTemplate" + meta.entityName(),
-                "tags", List.of(meta.entityName()),
+                "operationId", operationId,
+                "tags", List.of(tag),
                 "parameters", List.of(choice("format", "csv", "xlsx")),
                 "responses", Map.of("200", Map.of("description", "File download"))
         ));
@@ -301,8 +362,10 @@ public final class OpenApiGenerator {
             }
             if (properties.getImport().isEnabled() && meta.importable()
                     && meta.isOperationAllowed(CrudOperation.CREATE)) {
-                paths.put(collectionPath + "/import", buildImportOperation(meta));
-                paths.put(collectionPath + "/import/template", buildImportTemplateOperation(meta));
+                paths.put(collectionPath + "/import", 
+                        buildImportOperation(meta.entityName(), "import" + meta.entityName(), meta.entityName()));
+                paths.put(collectionPath + "/import/template", 
+                        buildImportTemplateOperation("importTemplate" + meta.entityName(), meta.entityName()));
             }
             if (meta.bulkEnabled() && (meta.isOperationAllowed(CrudOperation.CREATE)
                     || meta.isOperationAllowed(CrudOperation.UPDATE) || meta.isOperationAllowed(CrudOperation.DELETE))) {
@@ -431,10 +494,7 @@ public final class OpenApiGenerator {
                 "summary", "Export " + meta.entityName(),
                 "operationId", "export" + meta.entityName(),
                 "tags", List.of(meta.entityName()),
-                "parameters", List.of(
-                        Map.of("name", "format", "in", "query", "required", true,
-                                "schema", Map.of("type", "string", "enum", List.of("csv", "xlsx", "pdf")))
-                ),
+                "parameters", List.of(formatParam()),
                 "responses", Map.of(
                         "200", Map.of("description", "File download")
                 )
