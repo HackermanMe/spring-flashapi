@@ -77,6 +77,26 @@ JasperReports 6 has two known remote code execution flaws (CVE-2025-10492 and CV
 
 See [pdf-templates.md](pdf-templates.md).
 
+#### 8. Idempotency table
+
+Idempotency keys had no effect in applications that use the starter. They work now: with `flashapi.idempotency.enabled=true` and without `ddl-auto=update`, create the `flash_idempotency_keys` table first (see [idempotency-spec.md](idempotency-spec.md)).
+
+#### 9. Hibernate is required
+
+FlashAPI now uses Hibernate itself, the default JPA provider of Spring Boot. Other providers, such as EclipseLink, are not supported.
+
+#### 10. Safer defaults
+
+| Change | What you may have to do |
+|--------|-------------------------|
+| WebSocket accepts connections from the same origin only | List the others in `flashapi.websocket.allowed-origins` |
+| Rate limiting no longer reads `X-Forwarded-For` | Behind a proxy, set `server.forward-headers-strategy`, or all your users share one limit |
+| Only `ownerAdminRoles` can give a record to another user (403) | Use an admin account to create or transfer records for others |
+| Hidden and write-only fields are out of search, filters and sorting | Sorting on one gives a 400 |
+| Soft-deleted records cannot be updated (404), and no longer count in `maxRecords` | Restore a record before you change it |
+| `default-page-size`, `max-page-size`, `cacheTtl` and `audit.enabled=false` are now applied | Check the values you had set |
+| `contains`, `startswith` and `endswith` on a field that is not text give a 400 | It was a 500 |
+
 ---
 
 ## v1.x → v2.0.0

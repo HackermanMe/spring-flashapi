@@ -8,7 +8,7 @@ Get a fully-featured REST API from your JPA entities in under 5 minutes.
 |-------------|----------------|
 | Java | 21+ |
 | Spring Boot | 3.2+ and 4.x, with the same artifact (see below) |
-| Spring Data JPA | Any JPA provider (Hibernate, EclipseLink) |
+| Spring Data JPA | With Hibernate, the default JPA provider of Spring Boot |
 
 Each change is tested with Spring Boot 3.4, 3.5 and 4.2:
 
