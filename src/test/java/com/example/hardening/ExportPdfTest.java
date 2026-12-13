@@ -30,7 +30,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
-@SpringBootTest(classes = {ConsumerApp.class, ExportPdfTest.Documents.class}, properties = {
+@SpringBootTest(classes = {ConsumerApp.class, ExportPdfTest.Documents.class, ExportPdfTest.Templates.class}, properties = {
         "spring.datasource.url=jdbc:h2:mem:pdf;DB_CLOSE_DELAY=-1",
         "flashapi.tenant.trust-header=true"
 })
@@ -96,6 +96,33 @@ class ExportPdfTest {
         }
     }
 
+    record Invoice(Long id, BigDecimal amount, String status) {}
+
+    @TestConfiguration
+    static class Templates {
+        @Bean
+        ExportDataset<Invoice> invoices() {
+            return new ExportDataset<>() {
+                @Override public String id() { return "invoices"; }
+                @Override public String title() { return "Invoices"; }
+                @Override public String permission() { return "permitAll"; }
+                @Override public long count(Map<String, String> filters) { return 1; }
+
+                @Override
+                public List<ExportColumn<Invoice>> columns() {
+                    return List.of(ExportColumn.text("id", Invoice::id),
+                            ExportColumn.amount("amount", Invoice::amount),
+                            ExportColumn.text("status", Invoice::status));
+                }
+
+                @Override
+                public Stream<Invoice> rows(Map<String, String> filters) {
+                    return Stream.of(new Invoice(7L, new BigDecimal("1234.5"), "paid"));
+                }
+            };
+        }
+    }
+
     @Autowired MockMvc mvc;
 
     private byte[] file(String url, String tenant, Locale locale) throws Exception {
@@ -121,6 +148,13 @@ class ExportPdfTest {
                 .doesNotContain("Acme");
         assertThat(pdf("/api/exports/journal?format=pdf&rows=2", "other", Locale.US))
                 .contains("Generated on", "Filters: rows = 2", "amount", "1,234.50", "3/31/26", "Yes", "2,469.00");
+    }
+
+    /** invoices.jrxml is the example of docs/pdf-templates.md. */
+    @Test
+    void theTemplateOfTheApplicationIsUsed() throws Exception {
+        assertThat(pdf("/api/exports/invoices?format=pdf", "other", Locale.US))
+                .contains("Invoice Report", "Total: 1", "1,234.50", "paid", "Page 1");
     }
 
     @Test

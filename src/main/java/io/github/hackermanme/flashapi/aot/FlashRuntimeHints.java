@@ -37,7 +37,7 @@ final class FlashRuntimeHints implements RuntimeHintsRegistrar {
             "jakarta.validation.ConstraintViolationException",
             "org.apache.poi.xssf.streaming.SXSSFWorkbook",
             "org.apache.poi.xssf.eventusermodel.XSSFReader",
-            "net.sf.jasperreports.engine.JasperReport");
+            "net.sf.jasperreports.pdf.JRPdfExporter");
 
     @Override
     public void registerHints(RuntimeHints hints, ClassLoader classLoader) {

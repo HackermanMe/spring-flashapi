@@ -8,7 +8,17 @@
 <dependency>
     <groupId>net.sf.jasperreports</groupId>
     <artifactId>jasperreports</artifactId>
-    <version>6.21.0</version>
+    <version>7.0.8</version>
+</dependency>
+<dependency>
+    <groupId>net.sf.jasperreports</groupId>
+    <artifactId>jasperreports-pdf</artifactId>
+    <version>7.0.8</version>
+</dependency>
+<dependency>
+    <groupId>net.sf.jasperreports</groupId>
+    <artifactId>jasperreports-jdt</artifactId>
+    <version>7.0.8</version>
 </dependency>
 ```
 
@@ -49,112 +59,63 @@ Download: [https://community.jaspersoft.com/project/jaspersoft-studio](https://c
 **File:** `src/main/resources/flashapi/reports/invoices.jrxml`
 
 ```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
-              name="invoices" pageWidth="595" pageHeight="842" 
-              columnWidth="555" leftMargin="20" rightMargin="20" 
-              topMargin="20" bottomMargin="20">
-    
+<jasperReport name="invoices" language="java" pageWidth="595" pageHeight="842"
+              columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
+
     <!-- FlashAPI parameters -->
     <parameter name="ENTITY_NAME" class="java.lang.String"/>
     <parameter name="RECORD_COUNT" class="java.lang.Integer"/>
-    
+
     <!-- Entity fields -->
     <field name="id" class="java.lang.Long"/>
     <field name="amount" class="java.math.BigDecimal"/>
     <field name="status" class="java.lang.String"/>
-    <field name="createdAt" class="java.time.LocalDateTime"/>
-    
+
     <!-- Header with logo -->
-    <title>
-        <band height="80">
-            <image>
-                <reportElement x="0" y="0" width="100" height="60"/>
-                <imageExpression>
-                    <![CDATA["classpath:static/logo.png"]]>
-                </imageExpression>
-            </image>
-            
-            <staticText>
-                <reportElement x="200" y="20" width="200" height="30"/>
-                <textElement textAlignment="Center">
-                    <font size="18" isBold="true"/>
-                </textElement>
-                <text><![CDATA[Invoice Report]]></text>
-            </staticText>
-            
-            <textField>
-                <reportElement x="450" y="50" width="100" height="20"/>
-                <textElement textAlignment="Right"/>
-                <textFieldExpression>
-                    <![CDATA["Total: " + $P{RECORD_COUNT}]]>
-                </textFieldExpression>
-            </textField>
-        </band>
+    <title height="80">
+        <element kind="image" x="0" y="0" width="100" height="60">
+            <expression><![CDATA["static/logo.png"]]></expression>
+        </element>
+        <element kind="staticText" x="200" y="20" width="200" height="30" fontSize="18" bold="true" hTextAlign="Center">
+            <text><![CDATA[Invoice Report]]></text>
+        </element>
+        <element kind="textField" x="450" y="50" width="100" height="20" hTextAlign="Right">
+            <expression><![CDATA["Total: " + $P{RECORD_COUNT}]]></expression>
+        </element>
     </title>
-    
+
     <!-- Column headers -->
-    <columnHeader>
-        <band height="30">
-            <staticText>
-                <reportElement x="0" y="0" width="100" height="20"/>
-                <text><![CDATA[ID]]></text>
-            </staticText>
-            <staticText>
-                <reportElement x="100" y="0" width="150" height="20"/>
-                <text><![CDATA[Amount]]></text>
-            </staticText>
-            <staticText>
-                <reportElement x="250" y="0" width="150" height="20"/>
-                <text><![CDATA[Status]]></text>
-            </staticText>
-            <staticText>
-                <reportElement x="400" y="0" width="155" height="20"/>
-                <text><![CDATA[Created]]></text>
-            </staticText>
-        </band>
+    <columnHeader height="30">
+        <element kind="staticText" x="0" y="0" width="100" height="20"><text><![CDATA[ID]]></text></element>
+        <element kind="staticText" x="100" y="0" width="150" height="20"><text><![CDATA[Amount]]></text></element>
+        <element kind="staticText" x="250" y="0" width="150" height="20"><text><![CDATA[Status]]></text></element>
     </columnHeader>
-    
+
     <!-- Data rows -->
     <detail>
         <band height="25">
-            <textField>
-                <reportElement x="0" y="0" width="100" height="20"/>
-                <textFieldExpression><![CDATA[$F{id}]]></textFieldExpression>
-            </textField>
-            <textField pattern="#,##0.00">
-                <reportElement x="100" y="0" width="150" height="20"/>
-                <textFieldExpression><![CDATA[$F{amount}]]></textFieldExpression>
-            </textField>
-            <textField>
-                <reportElement x="250" y="0" width="150" height="20"/>
-                <textFieldExpression><![CDATA[$F{status}]]></textFieldExpression>
-            </textField>
-            <textField pattern="yyyy-MM-dd HH:mm">
-                <reportElement x="400" y="0" width="155" height="20"/>
-                <textFieldExpression>
-                    <![CDATA[$F{createdAt} != null ? 
-                        java.sql.Timestamp.valueOf($F{createdAt}) : ""]]>
-                </textFieldExpression>
-            </textField>
+            <element kind="textField" x="0" y="0" width="100" height="20">
+                <expression><![CDATA[$F{id}]]></expression>
+            </element>
+            <element kind="textField" x="100" y="0" width="150" height="20" pattern="#,##0.00">
+                <expression><![CDATA[$F{amount}]]></expression>
+            </element>
+            <element kind="textField" x="250" y="0" width="150" height="20">
+                <expression><![CDATA[$F{status}]]></expression>
+            </element>
         </band>
     </detail>
-    
+
     <!-- Footer -->
-    <pageFooter>
-        <band height="30">
-            <textField>
-                <reportElement x="200" y="10" width="150" height="20"/>
-                <textElement textAlignment="Center"/>
-                <textFieldExpression>
-                    <![CDATA["Page " + $V{PAGE_NUMBER}]]>
-                </textFieldExpression>
-            </textField>
-        </band>
+    <pageFooter height="30">
+        <element kind="textField" x="200" y="10" width="150" height="20" hTextAlign="Center">
+            <expression><![CDATA["Page " + $V{PAGE_NUMBER}]]></expression>
+        </element>
     </pageFooter>
-    
 </jasperReport>
 ```
+
+This is the format of JasperReports 7. A template written for version 6 (with `<reportElement>`) must be opened and saved once with Jaspersoft Studio 7.
 
 Place logo at `src/main/resources/static/logo.png`.
 
@@ -169,9 +130,7 @@ Place logo at `src/main/resources/static/logo.png`.
 
 **Usage:**
 ```xml
-<textFieldExpression>
-    <![CDATA[$P{ENTITY_NAME}]]>
-</textFieldExpression>
+<expression><![CDATA[$P{ENTITY_NAME}]]></expression>
 ```
 
 ---

@@ -218,8 +218,8 @@ public final class ExportHandler {
         if (format == ExportFormat.XLSX && !isPresent("org.apache.poi.xssf.streaming.SXSSFWorkbook")) {
             throw new FlashApiException(ErrorCode.FORMAT_UNAVAILABLE, "XLSX", "org.apache.poi:poi-ooxml");
         }
-        if (format == ExportFormat.PDF && !isPresent("net.sf.jasperreports.engine.JasperReport")) {
-            throw new FlashApiException(ErrorCode.FORMAT_UNAVAILABLE, "PDF", "net.sf.jasperreports:jasperreports");
+        if (format == ExportFormat.PDF && !isPresent("net.sf.jasperreports.pdf.JRPdfExporter")) {
+            throw new FlashApiException(ErrorCode.FORMAT_UNAVAILABLE, "PDF", "net.sf.jasperreports:jasperreports-pdf 7");
         }
     }
 

@@ -68,6 +68,15 @@ CREATE INDEX idx_audit_delivered ON flash_audit_log (delivered);
 
 The same artifact runs on Spring Boot 3 and 4, with nothing to change on the FlashAPI side.
 
+#### 7. PDF exports need JasperReports 7
+
+JasperReports 6 has two known remote code execution flaws (CVE-2025-10492 and CVE-2026-6009) that will not be fixed in this version. If you export PDFs:
+
+- Replace `jasperreports` 6 with `jasperreports`, `jasperreports-pdf` and `jasperreports-jdt` 7.0.8. With version 6, the export answers 400 and says which library is missing.
+- Convert your own `.jrxml` templates: open and save each one with Jaspersoft Studio 7. Version 7 cannot read the old format.
+
+See [pdf-templates.md](pdf-templates.md).
+
 ---
 
 ## v1.x → v2.0.0

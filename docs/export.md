@@ -210,7 +210,7 @@ implementation 'org.apache.poi:poi-ooxml:5.5.1'
 
 ### PDF
 
-- **Dependency:** `net.sf.jasperreports:jasperreports` (optional, must be on classpath)
+- **Dependencies:** `jasperreports`, `jasperreports-pdf` and `jasperreports-jdt`, 7.0.7 or later (optional). JasperReports 6 does not work any more: its known remote code execution flaws (CVE-2025-10492, CVE-2026-6009) have no fix in this version
 - **Content-Type:** `application/pdf`
 - **Filename header:** `Content-Disposition: attachment; filename="{entity}_{timestamp}.pdf"`
 - The auto-generated page widens with the number of columns, so no column is cut off
@@ -224,20 +224,34 @@ implementation 'org.apache.poi:poi-ooxml:5.5.1'
 <dependency>
     <groupId>net.sf.jasperreports</groupId>
     <artifactId>jasperreports</artifactId>
-    <version>6.21.0</version>
+    <version>7.0.8</version>
+</dependency>
+<dependency>
+    <groupId>net.sf.jasperreports</groupId>
+    <artifactId>jasperreports-pdf</artifactId>
+    <version>7.0.8</version>
+</dependency>
+<dependency>
+    <groupId>net.sf.jasperreports</groupId>
+    <artifactId>jasperreports-jdt</artifactId>
+    <version>7.0.8</version>
 </dependency>
 ```
 
 #### Gradle (Kotlin DSL)
 
 ```kotlin
-implementation("net.sf.jasperreports:jasperreports:6.21.0")
+implementation("net.sf.jasperreports:jasperreports:7.0.8")
+implementation("net.sf.jasperreports:jasperreports-pdf:7.0.8")
+implementation("net.sf.jasperreports:jasperreports-jdt:7.0.8")
 ```
 
 #### Gradle (Groovy DSL)
 
 ```groovy
-implementation 'net.sf.jasperreports:jasperreports:6.21.0'
+implementation 'net.sf.jasperreports:jasperreports:7.0.8'
+implementation 'net.sf.jasperreports:jasperreports-pdf:7.0.8'
+implementation 'net.sf.jasperreports:jasperreports-jdt:7.0.8'
 ```
 
 ---
