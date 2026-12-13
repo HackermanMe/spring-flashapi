@@ -27,6 +27,7 @@ import io.github.hackermanme.flashapi.counter.CounterRegistry;
 import io.github.hackermanme.flashapi.audit.AuditService;
 import io.github.hackermanme.flashapi.bulk.BulkHandler;
 import io.github.hackermanme.flashapi.cache.FlashCacheManager;
+import io.github.hackermanme.flashapi.controller.FlashRouteInterceptor;
 import io.github.hackermanme.flashapi.controller.FlashRouteRegistrar;
 import io.github.hackermanme.flashapi.dashboard.DashboardController;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
@@ -57,6 +58,7 @@ import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
 import io.github.hackermanme.flashapi.security.PermissionResolver;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
+import io.github.hackermanme.flashapi.service.FlashOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.service.ServiceResolver;
 import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
@@ -85,6 +87,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -213,6 +218,12 @@ public class FlashAutoConfiguration {
                                               TenantHandler tenantHandler, WebhookDispatcher webhookDispatcher,
                                               HookRegistry hookRegistry) {
         return new GenericCrudService(entityManager, auditService, softDeleteHandler, tenantHandler, webhookDispatcher, hookRegistry);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public FlashOperations flashOperations(GenericCrudService crudService, FlashCacheManager cacheManager) {
+        return new FlashOperations(crudService, cacheManager);
     }
 
     @Bean
@@ -404,7 +415,8 @@ public class FlashAutoConfiguration {
                 relationExpander, cacheManager, securityEvaluator, context.getBean(ImportHandler.class), gate,
                 featureGuardHandler, properties.getBasePath(),
                 properties.getDefaultPageSize(), properties.getMaxPageSize());
-        registrar.registerAll(entities);
+        context.getBean(FlashRouteInterceptor.class).start(
+                handlerMapping, registrar.registerAll(entities), gate, featureGuardHandler);
 
         List<ExportDataset<?>> datasets = exportDatasets();
         ExportJobs jobs = context.getBeanProvider(ExportJobs.class).getIfAvailable();
@@ -495,6 +507,28 @@ public class FlashAutoConfiguration {
             }
         });
         log.info("FlashAPI: entity events enabled for {} broadcaster(s)", broadcasters.size());
+    }
+
+    /** Apart, because Spring MVC asks for its configurers before the entity manager can exist. */
+    @Configuration(proxyBeanMethods = false)
+    static class CustomRoutes implements WebMvcConfigurer {
+
+        private final FlashRouteInterceptor interceptor = new FlashRouteInterceptor();
+
+        @Bean
+        FlashRouteInterceptor flashRouteInterceptor() {
+            return interceptor;
+        }
+
+        @Override
+        public void addInterceptors(InterceptorRegistry registry) {
+            registry.addInterceptor(interceptor).order(1); // after the idempotency, like the generated routes
+        }
+
+        @Override
+        public void extendHandlerExceptionResolvers(List<HandlerExceptionResolver> resolvers) {
+            interceptor.addErrorFormat(resolvers);
+        }
     }
 
     /** Apart, because WebSocket is optional. */

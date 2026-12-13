@@ -328,14 +328,28 @@ Associates a custom service class with a specific entity. FlashAPI delegates CRU
 ```java
 @Service
 @FlashService(Product.class)
-public class InventoryService {
-    // FlashAPI calls this service for all Product operations
+public class InventoryService implements FlashWriteOperations<Product, Long> {
+    // FlashAPI calls this service for every write on Product
 }
 ```
+
+Implement `FlashCrudOperations` to handle the reads as well.
 
 By convention, FlashAPI already detects `ProductService` for `Product`. Use `@FlashService` only when:
 - Your service name doesn't follow the `{Entity}Service` convention
 - Multiple services exist and you need to be explicit
+
+### `@FlashRoute`
+
+Gives a method of your own controller the tenant, permissions, owner check, rate limit, record limit and error format of an entity.
+
+| Attribute | Default | Description |
+|-----------|---------|-------------|
+| `entity` | required | The `@FlashEntity` whose rules apply |
+| `operation` | required | The `CrudOperation` whose permission is required |
+| `id` | `"id"` | Path variable of the record, for the owner check. Empty if there is none |
+
+See [custom-service.md](custom-service.md#flashroute-the-rules-of-an-entity-on-your-own-route).
 
 ---
 

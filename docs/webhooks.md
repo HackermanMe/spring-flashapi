@@ -251,26 +251,20 @@ Only fire on modifications, not creation.
 
 ---
 
-## Custom WebhookDispatcher
+## Sending events elsewhere
 
-Replace the default dispatcher to add filtering or queue-based delivery:
+To push the events to SQS, Kafka or another system, declare a `FlashEventBroadcaster`. It is called after the commit, for each entity whose `websocket` attribute is on (the default), next to the webhooks:
 
 ```java
 @Component
-public class QueueWebhookDispatcher extends WebhookDispatcher {
-
-    public QueueWebhookDispatcher() {
-        super(List.of(), 0, 10); // URLs managed internally
-    }
+public class QueuePublisher implements FlashEventBroadcaster {
 
     @Override
-    public void dispatch(EntityMetadata meta, String event, Object entity) {
-        // Push to SQS, Kafka, etc.
+    public void broadcast(String entity, String eventType, Map<String, Object> data) {
+        // eventType: ENTITY_CREATED, ENTITY_UPDATED, ENTITY_DELETED or ENTITY_RESTORED
     }
 }
 ```
-
-FlashAPI detects your bean via `@ConditionalOnMissingBean`.
 
 ---
 
@@ -298,7 +292,7 @@ Nothing. The dispatcher is a no-op when `urls` is empty. `@FlashWebhook` has no 
 
 **Q: Can I configure different URLs per entity?**
 
-Not via properties. All entities share the same URL list. Use the `X-FlashAPI-Entity` header in your receiver to route by entity, or implement a custom `WebhookDispatcher`.
+Not via properties. All entities share the same URL list. Use the `X-FlashAPI-Entity` header in your receiver to route by entity, or a `FlashEventBroadcaster` of your own.
 
 **Q: Are webhooks transactional?**
 

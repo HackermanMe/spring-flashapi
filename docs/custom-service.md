@@ -1,6 +1,14 @@
 # Custom Services
 
-When FlashAPI's built-in CRUD logic isn't enough, provide a custom service. FlashAPI delegates all operations to your service while still handling routing, serialization, pagination, and error responses.
+When FlashAPI's built-in CRUD logic isn't enough, write only the part that is yours:
+
+| What you write | What FlashAPI still does | What becomes yours |
+|---|---|---|
+| Hooks (`@FlashBeforeCreate`, `@FlashAfterUpdate`...) | Everything | Nothing |
+| `FlashWriteOperations` service | Routes, reads, filters, exports, imports, bulk, permissions, tenant, rate limit, cache, audit, webhooks, events | The writes. Hooks, counters, soft delete and `currentUserField` too, unless you write through `FlashOperations` |
+| `FlashCrudOperations` service | The same, except the reads | The writes and the reads, filters included |
+| A route with `@FlashRoute` | Permissions, tenant, owner, rate limit, record limit, cache eviction, error format | The method. Write through `FlashOperations` to get the audit, webhooks, events, hooks, counters and soft delete |
+| A route without it | Nothing on that route. The other generated routes stay | Everything |
 
 ## The Interface
 
@@ -47,10 +55,10 @@ public class ProductService implements FlashCrudOperations<Product, Long> {
 ### Resolution order
 
 1. Check for beans annotated with `@FlashService(Product.class)`
-2. Check for a bean named `productService` implementing `FlashCrudOperations`
+2. Check for a bean named `productService` implementing `FlashWriteOperations` or `FlashCrudOperations`
 3. Fall back to `GenericCrudService` (FlashAPI's built-in)
 
-Only step 3 uses FlashAPI's built-in logic (Criteria API, audit, soft delete).
+Only step 3 uses FlashAPI's built-in data access. Your service can call it through [`FlashOperations`](#flashoperations-the-generated-behaviour-in-your-code).
 
 ---
 
@@ -162,7 +170,7 @@ public class OrderWrites implements FlashWriteOperations<Order, Long> {
 }
 ```
 
-FlashAPI keeps these writes inside the caller's tenant and data scope: the tenant is already in `data`, and `update` and `delete` are only called for records the caller can see. Hooks, audit entries, counters, webhooks and events are not triggered: those belong to the built-in service.
+FlashAPI keeps these writes inside the caller's tenant and data scope: the tenant is already in `data`, and `update` and `delete` are only called for records the caller can see. Audit entries, webhooks and events are produced for you when the entity enables them. Hooks and counters only run if you write through `FlashOperations`.
 
 ### Endpoints-only mode
 
@@ -172,6 +180,92 @@ flashapi:
 ```
 
 Entities without a service of yours become read-only, so no write ever happens without your code. Nothing else changes.
+
+---
+
+## `FlashOperations`: the generated behaviour in your code
+
+Inject it in a controller, a service or a job. Each call does what the generated endpoint does: hooks, audit, counters, soft delete, webhooks, events and cache, inside the caller's tenant and data scope.
+
+```java
+@Service
+public class ProductService implements FlashWriteOperations<Product, Long> {
+
+    private final FlashOperations flash;
+
+    public ProductService(FlashOperations flash) {
+        this.flash = flash;
+    }
+
+    @Override
+    public Product create(Map<String, Object> data) {
+        return flash.create(Product.class, data, product -> product.setSku(generateSku()));
+    }
+
+    @Override
+    public Optional<Product> update(Long id, Map<String, Object> data) {
+        return Optional.of(flash.update(Product.class, id, data));
+    }
+
+    @Override
+    public boolean delete(Long id) {
+        flash.delete(Product.class, id);
+        return true;
+    }
+}
+```
+
+| Method | Result |
+|--------|--------|
+| `list(entity, pageable, filters)` | A page, with the same filters as the URL |
+| `find(entity, id)` | An `Optional` |
+| `create(entity, data)` and `create(entity, data, adjust)` | The new record |
+| `update(entity, id, data)` and `update(entity, id, data, adjust)` | The record, or `NOT_FOUND` |
+| `delete(entity, id)`, `restore(entity, id)` | Nothing, or `NOT_FOUND` |
+
+- `data` follows the rules of a request body: read-only attributes are **ignored**, passwords are hashed. Set what only the application may set in `adjust`.
+- `adjust` cannot move a record to another tenant or scope. It receives the entity itself, so a password set there is not hashed.
+- It checks no permission: on a route, `@FlashRoute` does.
+- It never calls your `@FlashService`, so the service can use it. Your business rules do not run if a controller calls `FlashOperations` directly: call your service instead.
+- Outside a request, such as in a scheduled job, it covers every tenant. Call `TenantContext.set(...)` to work in one, and `TenantContext.clear()` afterwards.
+
+---
+
+## `@FlashRoute`: the rules of an entity on your own route
+
+```java
+@RestController
+public class OrderActions {
+
+    private final FlashOperations flash;
+
+    public OrderActions(FlashOperations flash) {
+        this.flash = flash;
+    }
+
+    @FlashRoute(entity = Order.class, operation = CrudOperation.UPDATE)
+    @PostMapping("/api/orders/{id}/ship")
+    public Order ship(@PathVariable Long id) {
+        return flash.update(Order.class, id, Map.of(), order -> order.setStatus(SHIPPED));
+    }
+}
+```
+
+Before the method runs, FlashAPI finds the tenant and data scope, checks the permission of `operation` in `@FlashSecured`, the rate limit, `maxRecords` for a `CREATE`, and the owner for an `UPDATE` or a `DELETE`. After it, the cache of the entity is cleared if the operation was a write. Errors that your own `@ExceptionHandler` methods do not handle have the [FlashAPI format](error-handling.md).
+
+- `operation` can be one the entity does not generate: `@FlashEntity(readonly = true)` with a few routes of yours works well.
+- The owner is read from the path variable `{id}`. Set `id = "orderId"` for another name, or `id = ""` if the route changes no record in particular: your method must then check the owners. A route that cannot check the owner stops the application at startup.
+- The method returns what you want: hidden and write-only attributes are **not** removed from an entity you return. Return a DTO, or annotate them for Jackson.
+- A `Callable` you return keeps the tenant. Work you start on another thread yourself (`@Async`, `CompletableFuture`) does **not**: `FlashOperations` would cover every tenant there. Read `TenantContext.get()` before, and set it in the other thread.
+- Your routes are not in FlashAPI's `openapi.json`.
+
+The entity needs `@FlashEntity`: that is where the rules are. To generate no route at all, exclude every operation:
+
+```java
+@FlashEntity(exclude = {"LIST", "READ", "CREATE", "UPDATE", "DELETE"}, softDelete = true, webhook = true)
+```
+
+Only `GET /{id}/history` remains, unless you set `audit = false`.
 
 ---
 
@@ -210,7 +304,9 @@ Two beans of the same type stop the application at startup rather than being ign
 | Business logic | Yes | — |
 | Data access | Yes | — |
 | Validation | Yes | — |
-| Transaction management | Yes | — |
+| Transaction | — | Yes (your write and its audit entry are saved together) |
+| Audit, webhooks, events | — | Yes, when the entity enables them |
+| Hooks, counters, soft delete, `currentUserField` | Yes, or through `FlashOperations` | — |
 | Route registration | — | Yes |
 | HTTP method dispatch | — | Yes |
 | Request parameter parsing | — | Yes (page, size, sort, expand) |
@@ -265,7 +361,7 @@ HTTP 400 Bad Request
 Cache works transparently with custom services:
 - Before `list()` / `findById()` → FlashAPI checks the cache
 - After `create()` / `update()` / `delete()` → FlashAPI evicts the cache
-- Your service code doesn't need to know about caching
+- Your service code doesn't need to know about caching, unless your own code calls it directly: write through `FlashOperations` to clear the cache then
 
 ### Rate Limiting
 
@@ -282,22 +378,9 @@ Each item is independent — if one fails, others still succeed.
 
 ### Audit
 
-**Important:** FlashAPI does NOT automatically audit custom services. If you need audit, inject `AuditService` and call it yourself:
+Each write FlashAPI asks of your service is audited, with the values before and after if `trackFields = true`. Webhooks and WebSocket events follow after the commit. Nothing is recorded twice when the service writes through `FlashOperations`.
 
-```java
-@Service
-public class ProductService implements FlashCrudOperations<Product, Long> {
-
-    private final AuditService auditService;
-
-    @Override
-    public Product create(Map<String, Object> data) {
-        Product saved = repo.save(product);
-        auditService.logCreate("Product", saved.getId().toString());
-        return saved;
-    }
-}
-```
+When your own code calls the service directly, FlashAPI does not see it: write through `FlashOperations` in the service to be audited in every case.
 
 ### Export
 
@@ -445,7 +528,7 @@ No. Each entity gets at most one service. If you need shared logic, extract it i
 
 **Q: Does my service need to be `@Transactional`?**
 
-FlashAPI doesn't manage transactions for custom services. If you need transactional behavior, annotate your methods with `@Transactional` yourself.
+Not when FlashAPI calls it: each write runs in a transaction, with its audit entry. Annotate your methods if your own code calls the service too.
 
 **Q: What happens if my service throws a checked exception?**
 

@@ -168,7 +168,7 @@ Better: Spring Data REST for prototype → FlashAPI for production.
 
 **"Can I migrate incrementally?"**
 
-Yes. FlashAPI detects custom `@RestController` and backs off.
+Yes. FlashAPI detects custom `@RestController` and keeps its routes, generating only the others.
 
 Migrate one entity at a time.
 

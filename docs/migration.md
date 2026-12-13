@@ -85,7 +85,18 @@ Idempotency keys had no effect in applications that use the starter. They work n
 
 FlashAPI now uses Hibernate itself, the default JPA provider of Spring Boot. Other providers, such as EclipseLink, are not supported.
 
-#### 10. Safer defaults
+#### 10. Custom services are audited
+
+The writes of a `@FlashService` now produce the audit entries, webhooks and events that the entity enables. Before, they produced none. Auditing is on by default, so for an entity with a custom service:
+
+- `flash_audit_log` must exist. Set `audit = false` on the entity if you do not want entries.
+- If the service sends the same webhooks or events itself, remove that code or set `webhook = false` and `websocket = false`.
+- Each write runs in a transaction that also holds its audit entry. If the service catches a database error to try something else, do that first attempt in a transaction of its own (`REQUIRES_NEW`).
+- `delete` is preceded by a read of the record, and so is `update` with `trackFields = true`. With `FlashCrudOperations`, this is your `findById`.
+
+Hooks, counters and soft delete do not change: see [custom-service.md](custom-service.md).
+
+#### 11. Safer defaults
 
 | Change | What you may have to do |
 |--------|-------------------------|

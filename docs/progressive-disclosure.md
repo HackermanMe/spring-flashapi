@@ -16,7 +16,7 @@ FlashAPI follows a "progressive disclosure" philosophy: it provides everything o
 ├─────────────────────────────────────────────────────────────────┤
 │ Level 3: Custom Controller                                      │
 │   You write: @RestController for /api/products                  │
-│   FlashAPI handles: Nothing (backs off entirely)                │
+│   FlashAPI handles: The routes you did not write                │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -129,30 +129,13 @@ public class ProductService implements FlashCrudOperations<Product, Long> {
 | Error handling | FlashAPI |
 | Cache | FlashAPI |
 | Rate limiting | FlashAPI |
-| Audit | **You** (FlashAPI does not auto-audit custom services) |
+| Audit, webhooks, events | FlashAPI, when the entity enables them |
 | Data access | **You** |
 | Validation | **You** |
 
 ### Partial override
 
-You don't have to implement all methods. The interface provides defaults:
-
-```java
-@Service
-public class ProductService implements FlashCrudOperations<Product, Long> {
-
-    @Override
-    public Product create(Map<String, Object> data) {
-        // Custom creation logic with notifications, validation, etc.
-        // All other operations (list, findById, update, delete) 
-        // still use FlashAPI's GenericCrudService
-    }
-}
-```
-
-**Wait — that's not how Java interfaces work.** Correct. If you implement `FlashCrudOperations`, you must implement all methods (except `restore()` which has a default). But the trade-off is clear: you own the full CRUD lifecycle for that entity once you provide a service.
-
-If you only want to hook into one operation, a better pattern is to use a custom controller for just that endpoint (Level 3, partial).
+To replace the writes only, implement `FlashWriteOperations`: lists, filters and exports stay generated. To add a rule to the generated writes, call [`FlashOperations`](custom-service.md#flashoperations-the-generated-behaviour-in-your-code) from your service, or use [hooks](lifecycle-hooks.md).
 
 ### Detection
 
@@ -174,7 +157,7 @@ public class InventoryManager implements FlashCrudOperations<Product, Long> {
 
 ## Level 3: Custom Controller
 
-Define your own `@RestController` that maps to the same path. FlashAPI detects the conflict and backs off entirely for that entity.
+Define your own `@RestController` that maps to the same path. Your routes are kept, and FlashAPI generates only the others.
 
 ```java
 @RestController
@@ -200,7 +183,9 @@ FlashAPI: skipping GET /api/products — already mapped by user
 FlashAPI: skipping POST /api/products — already mapped by user
 ```
 
-**What FlashAPI handles:** Nothing for that entity. Your controller is in charge.
+**What FlashAPI handles:** nothing on these routes: no tenant, permission, rate limit or audit. The routes you did not write, such as `PUT /api/products/{id}`, are still generated: use `only` or `exclude` to remove them.
+
+To keep the rules of the entity on your routes, annotate them with [`@FlashRoute`](custom-service.md#flashroute-the-rules-of-an-entity-on-your-own-route) and write through [`FlashOperations`](custom-service.md#flashoperations-the-generated-behaviour-in-your-code).
 
 ### Partial Level 3
 
@@ -259,6 +244,8 @@ Do you need custom business logic for this entity?
 
 ## Comparison Table
 
+The last column becomes "Auto" for errors, audit, cache and rate limiting with `@FlashRoute` and `FlashOperations`.
+
 | Feature | Level 1 | Level 2 | Level 3 |
 |---------|---------|---------|---------|
 | Route registration | Auto | Auto | Manual |
@@ -268,7 +255,7 @@ Do you need custom business logic for this entity?
 | Serialization | Auto | Auto | Manual |
 | Validation | Auto | Manual | Manual |
 | Error handling | Auto | Auto | Manual |
-| Audit trail | Auto | Manual | Manual |
+| Audit trail | Auto | Auto | Manual |
 | Cache | Auto | Auto | N/A |
 | Rate limiting | Auto | Auto | N/A |
 | Export | Auto | Uses your list() | N/A |
@@ -282,7 +269,7 @@ Do you need custom business logic for this entity?
 FlashAPI runs this logic in `ContextRefreshedEvent`:
 
 1. Scans all `@FlashEntity` classes
-2. For each entity, checks if a user `@RestController` maps the same path → if yes, skip
+2. For each entity, for each route, checks if a user `@RestController` has the same method and path → if yes, skips that route
 3. For each entity, checks for a custom service bean → if found, use it instead of `GenericCrudService`
 4. Registers remaining routes dynamically via `RequestMappingHandlerMapping`
 

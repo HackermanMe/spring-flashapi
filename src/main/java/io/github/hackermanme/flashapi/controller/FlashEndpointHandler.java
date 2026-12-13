@@ -73,14 +73,7 @@ public final class FlashEndpointHandler {
     /** As Spring decoded it: an identifier can hold any character. */
     private Object extractId(HttpServletRequest request) {
         var variables = (Map<?, ?>) request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
-        return convertId((String) variables.get("id"));
-    }
-
-    private Object convertId(String raw) {
-        Class<?> type = controller.getMetadata().hasCustomLookupField()
-                ? controller.getMetadata().lookupFieldType()
-                : controller.getMetadata().idType();
-        return ValueConverter.convert(raw, type);
+        return ValueConverter.identifier(controller.getMetadata(), variables.get("id"));
     }
 
     private CrudOperation toCrudOperation(String op) {

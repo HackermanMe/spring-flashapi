@@ -121,19 +121,22 @@ public final class FlashController {
     private Object createOne(Map<String, Object> body) {
         requireOwnAssignment(body);
         if (writeService == null) return crudService.create(metadata, body);
-        return writeService.create(writesOnly() ? crudService.confineCreate(metadata, body) : body);
+        return crudService.create(metadata, writeService,
+                writesOnly() ? crudService.confineCreate(metadata, body) : body);
     }
 
     private Optional<Object> updateOne(Object id, Map<String, Object> body) {
         requireOwnAssignment(body);
         if (writeService == null) return crudService.update(metadata, id, body);
-        if (!writesOnly()) return writeService.update(id, body);
-        return isVisible(id) ? writeService.update(id, crudService.confineUpdate(metadata, body)) : Optional.empty();
+        if (!writesOnly()) return crudService.update(metadata, writeService, id, body);
+        return isVisible(id)
+                ? crudService.update(metadata, writeService, id, crudService.confineUpdate(metadata, body))
+                : Optional.empty();
     }
 
     private boolean deleteOne(Object id) {
         if (writeService == null) return crudService.delete(metadata, id);
-        return (!writesOnly() || isVisible(id)) && writeService.delete(id);
+        return (!writesOnly() || isVisible(id)) && crudService.delete(metadata, writeService, id);
     }
 
     /** Reads are generated: the generated query knows which records the caller may touch. */
@@ -277,7 +280,7 @@ public final class FlashController {
         }
         requireOwner(() -> crudService.findIncludingDeleted(metadata, id));
         boolean restored = writeService != null
-                ? writeService.restore(id)
+                ? crudService.restore(metadata, writeService, id)
                 : crudService.restore(metadata, id);
         cacheManager.evict(metadata);
         if (!restored) throw notFound();

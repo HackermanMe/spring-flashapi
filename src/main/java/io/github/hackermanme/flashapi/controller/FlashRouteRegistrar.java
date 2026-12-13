@@ -19,8 +19,10 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -78,14 +80,18 @@ public final class FlashRouteRegistrar {
         this.existingMappings = snapshotExistingMappings();
     }
 
-    public void registerAll(List<EntityMetadata> entities) {
+    /** @return the controller of each entity */
+    public Map<Class<?>, FlashController> registerAll(List<EntityMetadata> entities) {
+        Map<Class<?>, FlashController> controllers = new HashMap<>();
         for (EntityMetadata meta : entities) {
             FlashWriteOperations<Object, Object> custom = serviceResolver.resolve(meta);
             FlashController controller = new FlashController(
                     meta, crudService, custom, exportHandler, bulkHandler, relationExpander, cacheManager,
                     securityEvaluator, defaultPageSize, maxPageSize);
             registerEntity(meta, controller);
+            controllers.put(meta.entityClass(), controller);
         }
+        return controllers;
     }
 
     public void registerExportJobs(ExportJobsEndpoint endpoint) {

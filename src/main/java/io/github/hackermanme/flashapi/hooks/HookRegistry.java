@@ -4,6 +4,7 @@ import org.springframework.aop.framework.autoproxy.AutoProxyUtils;
 import org.springframework.aop.scope.ScopedProxyUtils;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import io.github.hackermanme.flashapi.registry.EntityFields;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,15 +103,17 @@ public class HookRegistry implements SmartInitializingSingleton {
             return;
         }
 
-        for (EntityHook hook : hookList) {
-            try {
-                hook.execute(entity, request);
-            } catch (RuntimeException e) {
-                logger.debug("Hook {} rejected the operation: {}", hookType.getSimpleName(), e.getMessage());
-                throw e;
-            } catch (Exception e) {
-                throw new HookExecutionException("Hook execution failed for " + hookType.getSimpleName(), e);
-            }
+        EntityFields.change(entity, () -> hookList.forEach(hook -> invoke(hook, hookType, entity, request)));
+    }
+
+    private void invoke(EntityHook hook, Class<? extends Annotation> hookType, Object entity, HttpServletRequest request) {
+        try {
+            hook.execute(entity, request);
+        } catch (RuntimeException e) {
+            logger.debug("Hook {} rejected the operation: {}", hookType.getSimpleName(), e.getMessage());
+            throw e;
+        } catch (Exception e) {
+            throw new HookExecutionException("Hook execution failed for " + hookType.getSimpleName(), e);
         }
     }
 }

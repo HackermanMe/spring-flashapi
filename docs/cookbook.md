@@ -562,7 +562,7 @@ public class Product { ... }
 
 ### What about existing controllers?
 
-FlashAPI checks for route conflicts at startup. If you already have a `@RestController` that maps `/api/products`, FlashAPI backs off for that entity. No conflict, no error.
+FlashAPI checks for route conflicts at startup. If you already have a `@RestController` method for `GET /api/products`, it is kept and FlashAPI generates the other routes of the entity, such as `POST /api/products`. Use `only` or `exclude` on `@FlashEntity` if you do not want them. Your routes can follow the rules of the entity with [`@FlashRoute`](custom-service.md#flashroute-the-rules-of-an-entity-on-your-own-route).
 
 ### What about existing configuration?
 
