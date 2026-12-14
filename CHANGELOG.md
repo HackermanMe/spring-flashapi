@@ -1,5 +1,61 @@
 # Changelog
 
+## [4.0.0](https://github.com/HackermanMe/spring-flashapi/compare/v3.2.0...v4.0.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* the writes of custom services now produce the audit entries, webhooks and events that the entity enables, in one transaction with the write.
+* PDF exports need jasperreports, jasperreports-pdf and jasperreports-jdt 7. Custom .jrxml templates must be converted to the format of version 7.
+* an application with multi-tenant entities and no TenantResolver bean no longer starts unless flashapi.tenant.trust-header=true, because the default header can be set by any client.
+
+### Features
+
+* answer errors as problem details with stable codes and localized texts ([36d143c](https://github.com/HackermanMe/spring-flashapi/commit/36d143cf057d4f47e9063256c2c353ecf17af86c)), closes [#48](https://github.com/HackermanMe/spring-flashapi/issues/48)
+* deliver audit entries to a central service and detect tampering ([07784e8](https://github.com/HackermanMe/spring-flashapi/commit/07784e8c3b35c249b1314307e3f7e0c2170329d1)), closes [#39](https://github.com/HackermanMe/spring-flashapi/issues/39)
+* document the datasets, the background exports and the audit verification in OpenAPI ([776136c](https://github.com/HackermanMe/spring-flashapi/commit/776136c1d6c162c800f2fcce245ab6fe8bb4c0b1))
+* give application code the features of the generated API ([19f499d](https://github.com/HackermanMe/spring-flashapi/commit/19f499d1407077c701943ae6a6d5528c5faf9309))
+* give export its own permission and report every export ([5a8e702](https://github.com/HackermanMe/spring-flashapi/commit/5a8e70281a3575286b20b6cf340cc7f772330852)), closes [#44](https://github.com/HackermanMe/spring-flashapi/issues/44)
+* import CSV and XLSX files with template, dry run and error report ([8a3c059](https://github.com/HackermanMe/spring-flashapi/commit/8a3c059dc4c9447f5420d85ea9ffd7dc393d7101)), closes [#43](https://github.com/HackermanMe/spring-flashapi/issues/43)
+* measure every operation and follow requests with a correlation id ([cf41493](https://github.com/HackermanMe/spring-flashapi/commit/cf41493639e4e43430b483991af09ad35e051b6b)), closes [#47](https://github.com/HackermanMe/spring-flashapi/issues/47)
+* read permissions from a PermissionResolver bean ([b4d75e4](https://github.com/HackermanMe/spring-flashapi/commit/b4d75e4415f4358cc81c6f00cac4259b89105697)), closes [#35](https://github.com/HackermanMe/spring-flashapi/issues/35)
+* require an explicit choice for how tenants are identified ([516e062](https://github.com/HackermanMe/spring-flashapi/commit/516e0629851f162724422cdbb9555937a032c55b))
+* resolve the tenant from the token claim or issuer ([3cb87c7](https://github.com/HackermanMe/spring-flashapi/commit/3cb87c77409910a8a1378fceff2f717f7a7fe15d)), closes [#34](https://github.com/HackermanMe/spring-flashapi/issues/34)
+* restrict users to data scopes inside a tenant ([208f41c](https://github.com/HackermanMe/spring-flashapi/commit/208f41c81cb78e78e27b74caf33f86134fc58385)), closes [#36](https://github.com/HackermanMe/spring-flashapi/issues/36)
+* run large exports in the background ([db47918](https://github.com/HackermanMe/spring-flashapi/commit/db47918addbc62f728240116134fc3ab4c313252)), closes [#41](https://github.com/HackermanMe/spring-flashapi/issues/41)
+* run the same artifact on Spring Boot 3 and 4 ([776136c](https://github.com/HackermanMe/spring-flashapi/commit/776136c1d6c162c800f2fcce245ab6fe8bb4c0b1)), closes [#33](https://github.com/HackermanMe/spring-flashapi/issues/33)
+* share limits, idempotency keys and events between instances ([b7cf836](https://github.com/HackermanMe/spring-flashapi/commit/b7cf836f0762e973608a5d7a4dc8c244428dd620)), closes [#37](https://github.com/HackermanMe/spring-flashapi/issues/37) [#38](https://github.com/HackermanMe/spring-flashapi/issues/38)
+* stream exports and add report datasets with company identity ([5585be4](https://github.com/HackermanMe/spring-flashapi/commit/5585be42fe1b1deb6ea8ff5313b0b07dc8ce0dff)), closes [#40](https://github.com/HackermanMe/spring-flashapi/issues/40) [#42](https://github.com/HackermanMe/spring-flashapi/issues/42)
+* support GraalVM native images ([51228c6](https://github.com/HackermanMe/spring-flashapi/commit/51228c68fee674fb0948c59a70e109d5c9feb48f)), closes [#6](https://github.com/HackermanMe/spring-flashapi/issues/6)
+* switch any feature off and replace only the writes ([6aa488b](https://github.com/HackermanMe/spring-flashapi/commit/6aa488bdf0d69826649cbaf06f129c1697e94542)), closes [#45](https://github.com/HackermanMe/spring-flashapi/issues/45) [#46](https://github.com/HackermanMe/spring-flashapi/issues/46)
+
+
+### Bug Fixes
+
+* accept a relation named twice in expand ([768f80d](https://github.com/HackermanMe/spring-flashapi/commit/768f80db6a0ee49723f2b4bcd81c6231cdf8f1e9))
+* answer 400 to text filters on fields that are not text ([768f80d](https://github.com/HackermanMe/spring-flashapi/commit/768f80db6a0ee49723f2b4bcd81c6231cdf8f1e9))
+* close remaining ownership, soft delete and dashboard gaps ([107d978](https://github.com/HackermanMe/spring-flashapi/commit/107d9783be63c487e3b7889898af063a1769f2c9))
+* decode identifiers in URLs, such as john%40x.com ([768f80d](https://github.com/HackermanMe/spring-flashapi/commit/768f80db6a0ee49723f2b4bcd81c6231cdf8f1e9))
+* enforce access, tenant and ownership rules on every endpoint ([9d50b07](https://github.com/HackermanMe/spring-flashapi/commit/9d50b07fdffe61766883f6611d200bd573568ed3))
+* keep the mappings of the application that accept any HTTP method ([768f80d](https://github.com/HackermanMe/spring-flashapi/commit/768f80db6a0ee49723f2b4bcd81c6231cdf8f1e9))
+* let application beans replace the library defaults ([a93e2c1](https://github.com/HackermanMe/spring-flashapi/commit/a93e2c11e76799db25cb557f2ff1801342bffebb))
+* move PDF exports to JasperReports 7 ([3273a08](https://github.com/HackermanMe/spring-flashapi/commit/3273a08223fe6315587d1e036dc285c8158e92c2))
+* read ids through getters for proxies and support OffsetDateTime soft delete ([6f237ac](https://github.com/HackermanMe/spring-flashapi/commit/6f237acffaa41bd7e07fc84d7fcf1dfe3440f5cd))
+* read the name of the user when the Authentication class is not public ([51228c6](https://github.com/HackermanMe/spring-flashapi/commit/51228c68fee674fb0948c59a70e109d5c9feb48f))
+* refuse workbooks with impossible row numbers ([768f80d](https://github.com/HackermanMe/spring-flashapi/commit/768f80db6a0ee49723f2b4bcd81c6231cdf8f1e9))
+* run the hooks of beans that depend on FlashAPI services ([abe8f83](https://github.com/HackermanMe/spring-flashapi/commit/abe8f8312dd6a12cac7f5b98818bb930c7e903da))
+* save the changes of entities enhanced by Hibernate ([51228c6](https://github.com/HackermanMe/spring-flashapi/commit/51228c68fee674fb0948c59a70e109d5c9feb48f))
+* send events after commit and run hooks on proxied beans ([9ebb851](https://github.com/HackermanMe/spring-flashapi/commit/9ebb85177ba50f0a36e89ca933814eb0e0c98918))
+* the API documentation page no longer trusts the URL of the request, and checks the hash of the Swagger UI files ([776136c](https://github.com/HackermanMe/spring-flashapi/commit/776136c1d6c162c800f2fcce245ab6fe8bb4c0b1))
+* the OpenAPI document follows the CORS rules of the application ([776136c](https://github.com/HackermanMe/spring-flashapi/commit/776136c1d6c162c800f2fcce245ab6fe8bb4c0b1))
+* write validation messages in the language of the request ([e409c2c](https://github.com/HackermanMe/spring-flashapi/commit/e409c2c17f5a7e6b411ee9f355b14b753a7f8d02))
+
+
+### Documentation
+
+* describe event timing, hook errors, counters and wide PDF exports ([8fd19d5](https://github.com/HackermanMe/spring-flashapi/commit/8fd19d579ca94af50ac8a19978df8b3eb5044242))
+* list every change of behaviour of version 4 in the migration guide ([9fddbc4](https://github.com/HackermanMe/spring-flashapi/commit/9fddbc43605958c3fdd131701f890216bdd0be9d))
+
 ## [3.2.0](https://github.com/HackermanMe/spring-flashapi/compare/v3.1.2...v3.2.0) (2026-09-18)
 
 
