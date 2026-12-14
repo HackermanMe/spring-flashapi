@@ -110,10 +110,20 @@ class ErrorFormatTest {
 
     @Test
     void refusedFieldsAreNamed() throws Exception {
-        french(json(post("/api/parcels"), "{\"label\":\"\",\"weight\":0}")).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.details[*].field", containsInAnyOrder("label", "weight")))
-                .andExpect(jsonPath("$.details[*].message", hasItem("ne doit pas être vide")));
+        Locale server = Locale.getDefault();
+        try {
+            // the reader's language wins over the server's, whichever it is
+            Locale.setDefault(Locale.ENGLISH);
+            french(json(post("/api/parcels"), "{\"label\":\"\",\"weight\":0}")).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.details[*].field", containsInAnyOrder("label", "weight")))
+                    .andExpect(jsonPath("$.details[*].message", hasItem("ne doit pas être vide")));
+            Locale.setDefault(Locale.FRENCH);
+            mvc.perform(json(post("/api/parcels"), "{\"label\":\"\"}").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                    .andExpect(jsonPath("$.details[*].message", hasItem("must not be blank")));
+        } finally {
+            Locale.setDefault(server);
+        }
 
         mvc.perform(json(post("/api/parcels"), "{\"label\":\"a\",\"sentOn\":\"31/03/2026\"}"))
                 .andExpect(status().isBadRequest())

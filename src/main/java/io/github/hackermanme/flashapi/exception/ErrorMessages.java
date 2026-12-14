@@ -7,7 +7,12 @@ import io.github.hackermanme.flashapi.observability.Correlation;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.PersistenceException;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.MessageInterpolator;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidationException;
+import jakarta.validation.metadata.ConstraintDescriptor;
 import org.hibernate.PropertyValueException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -123,7 +128,7 @@ public final class ErrorMessages {
         if (failure instanceof FlashApiException refused) return refused(refused);
         if (VALIDATION && Violations.in(failure)) {
             return new Failure(ErrorCode.VALIDATION_FAILED, text(ErrorCode.VALIDATION_FAILED),
-                    Violations.of(failure), Map.of());
+                    Violations.of(failure, messages), Map.of());
         }
         if (failure instanceof NumberFormatException) {
             return new Failure(ErrorCode.INVALID_NUMBER, text(ErrorCode.INVALID_NUMBER));
@@ -192,9 +197,58 @@ public final class ErrorMessages {
             return failure instanceof ConstraintViolationException;
         }
 
-        static List<FieldError> of(Throwable failure) {
+        static List<FieldError> of(Throwable failure, MessageSource messages) {
+            Locale locale = LocaleContextHolder.getLocale();
             return ((ConstraintViolationException) failure).getConstraintViolations().stream()
-                    .map(v -> new FieldError(v.getPropertyPath().toString(), v.getMessage())).toList();
+                    .map(v -> new FieldError(v.getPropertyPath().toString(), message(v, messages, locale))).toList();
+        }
+
+        /** Hibernate validates in the language of the server: the text is written again for the reader. */
+        private static String message(ConstraintViolation<?> violation, MessageSource messages, Locale locale) {
+            String template = violation.getMessageTemplate();
+            ConstraintDescriptor<?> constraint = violation.getConstraintDescriptor();
+            // a message the application's validator built itself cannot be rebuilt
+            if (Interpolation.DEFAULT == null || constraint == null
+                    || !template.equals(constraint.getAttributes().get("message"))) {
+                return violation.getMessage();
+            }
+            String key = template.startsWith("{") && template.endsWith("}")
+                    ? template.substring(1, template.length() - 1) : null;
+            String own = key == null ? null : messages.getMessage(key, null, null, locale);
+            String text = Interpolation.DEFAULT.interpolate(own != null && !own.equals(key) ? own : template,
+                    new MessageInterpolator.Context() {
+                        @Override
+                        public ConstraintDescriptor<?> getConstraintDescriptor() {
+                            return constraint;
+                        }
+
+                        @Override
+                        public Object getValidatedValue() {
+                            return violation.getInvalidValue();
+                        }
+
+                        @Override
+                        public <T> T unwrap(Class<T> type) {
+                            throw new ValidationException("Not a " + type.getName());
+                        }
+                    }, locale);
+            // a key only the application's validator knows: keep what it wrote
+            return text.equals(template) ? violation.getMessage() : text;
+        }
+    }
+
+    /** Apart, so that it is only created for a refused value: by then a validation provider is there. */
+    private static final class Interpolation {
+
+        static final MessageInterpolator DEFAULT = create();
+
+        private static MessageInterpolator create() {
+            try {
+                return Validation.byDefaultProvider().configure().getDefaultMessageInterpolator();
+            } catch (ValidationException e) {
+                log.debug("FlashAPI: validation messages stay in the language of the server", e);
+                return null;
+            }
         }
     }
 }
