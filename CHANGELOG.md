@@ -1,5 +1,26 @@
 # Changelog
 
+## [5.0.0](https://github.com/HackermanMe/spring-flashapi/compare/v4.0.0...v5.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* the four annotations are removed. Use the matching attributes of @FlashEntity, see docs/migration.md.
+
+### Features
+
+* remove @FlashAudit, @FlashMultiTenant, @FlashWebhook and @FeatureGuard ([42be375](https://github.com/HackermanMe/spring-flashapi/commit/42be37503650983eb4afb4e963cf57714b34765a))
+
+
+### Bug Fixes
+
+* keep hidden attributes out of what a custom route returns and document it ([112f4e8](https://github.com/HackermanMe/spring-flashapi/commit/112f4e8220312392c63138fc19679bef65cc724f))
+
+
+### Documentation
+
+* point the installation example to version 4.0.0 ([a1b6899](https://github.com/HackermanMe/spring-flashapi/commit/a1b6899b64ba923ed83cb98719073491b3178100))
+
 ## [4.0.0](https://github.com/HackermanMe/spring-flashapi/compare/v3.2.0...v4.0.0) (2026-12-14)
 
 
