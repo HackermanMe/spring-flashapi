@@ -11,7 +11,18 @@ import io.github.hackermanme.flashapi.tenant.TenantContext;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.core.MethodParameter;
+import org.springframework.data.domain.Page;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.util.ReflectionUtils;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+import io.github.hackermanme.flashapi.registry.FieldMetadata;
+import io.github.hackermanme.flashapi.registry.EntityFields;
+import java.util.LinkedHashMap;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.async.CallableProcessingInterceptor;
 import org.springframework.web.context.request.async.WebAsyncUtils;
@@ -29,7 +40,8 @@ import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 
 /** Applies the rules of an entity to the application's routes annotated with {@link FlashRoute}. */
-public final class FlashRouteInterceptor implements AsyncHandlerInterceptor {
+@ControllerAdvice
+public final class FlashRouteInterceptor implements AsyncHandlerInterceptor, ResponseBodyAdvice<Object> {
 
     private volatile Map<Class<?>, FlashController> controllers = Map.of();
     private volatile RequestGate gate;
@@ -140,6 +152,47 @@ public final class FlashRouteInterceptor implements AsyncHandlerInterceptor {
     @Override
     public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
         if (route(handler) != null) gate.close();
+    }
+
+    @Override
+    public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {
+        return returnType.hasMethodAnnotation(FlashRoute.class);
+    }
+
+    /** An entity the route returns shows what the generated routes show: no hidden or write-only attribute. */
+    @Override
+    public Object beforeBodyWrite(Object body, MethodParameter returnType, MediaType contentType,
+                                  Class<? extends HttpMessageConverter<?>> converterType,
+                                  ServerHttpRequest request, ServerHttpResponse response) {
+        if (body instanceof Page<?> page) return page.map(this::shown);
+        if (body instanceof Iterable<?> items && !(body instanceof Map<?, ?>)) {
+            List<Object> shown = new java.util.ArrayList<>();
+            items.forEach(item -> shown.add(shown(item)));
+            return shown;
+        }
+        return shown(body);
+    }
+
+    private Object shown(Object value) {
+        EntityMetadata meta = metadataOf(value);
+        if (meta == null) return value;
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (FieldMetadata field : meta.visibleFields()) {
+            try {
+                map.put(field.name(), EntityFields.read(field.javaField(), value));
+            } catch (IllegalAccessException e) {
+                map.put(field.name(), null);
+            }
+        }
+        return map;
+    }
+
+    private EntityMetadata metadataOf(Object value) {
+        for (Class<?> type = value == null ? null : value.getClass(); type != null; type = type.getSuperclass()) {
+            FlashController controller = controllers.get(type); // a proxy of the entity is a subclass of it
+            if (controller != null) return controller.getMetadata();
+        }
+        return null;
     }
 
     /** Placed after the application's own error handlers: what they leave has the FlashAPI format. */

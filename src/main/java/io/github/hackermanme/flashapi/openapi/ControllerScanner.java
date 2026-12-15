@@ -92,7 +92,8 @@ public final class ControllerScanner {
         Class<?> returnType = resolveReturnType(method);
 
         return new ControllerEndpoint(path, httpMethod, tag, operationId, summary,
-                params, requestBodyType, returnType);
+                params, requestBodyType, returnType,
+                handlerMethod.hasMethodAnnotation(io.github.hackermanme.flashapi.annotation.FlashRoute.class));
     }
 
     private String resolveOperationId(Method method, String tag) {
