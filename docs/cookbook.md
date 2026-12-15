@@ -579,7 +579,6 @@ public class Category { }
 
 // Week 2: add more
 @FlashEntity(softDelete = true)
-@FlashAudit
 public class Product { }
 
 // Week 3: add the rest

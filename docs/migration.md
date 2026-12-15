@@ -4,6 +4,31 @@ This guide helps you upgrade between major versions of Spring FlashAPI.
 
 ---
 
+## v4.x → v5.0.0
+
+### Breaking Changes
+
+#### 1. The old annotations are removed
+
+`@FlashAudit`, `@FlashMultiTenant`, `@FlashWebhook` and `@FeatureGuard` no longer exist. Move their settings to `@FlashEntity`:
+
+| Before | After |
+|--------|-------|
+| `@FlashAudit(trackFields = true)` | `@FlashEntity(trackFields = true)` |
+| `@FlashAudit(enabled = false)` | `@FlashEntity(audit = false)` |
+| `@FlashMultiTenant(field = "tenantId")` | `@FlashEntity(tenantField = "tenantId")` |
+| `@FlashWebhook(events = {"CREATE"})` | `@FlashEntity(webhook = true, webhookEvents = {"CREATE"})` |
+| `@FeatureGuard(max = 100)` | `@FlashEntity(maxRecords = 100)` |
+
+An application that still compiles against 4.x refuses to start with a message that names the entity and the replacement, because a missing annotation would otherwise be ignored and an entity would silently lose its tenant isolation. A source file that still imports one fails to compile.
+
+### Fixes
+
+- An entity returned by a `@FlashRoute` method no longer shows its `@FlashHidden` and `@FlashWriteOnly` attributes. It is shown as the generated routes show it. A method that returns a DTO is untouched.
+- The routes annotated with `@FlashRoute` document their error format in `openapi.json`, and the schema of an entity no longer lists its hidden attributes.
+
+---
+
 ## v3.x → v4.0.0
 
 ### Breaking Changes
@@ -267,7 +292,7 @@ No migration needed — existing behavior is preserved. This is additive.
 
 #### Annotation consolidation
 
-`@FlashAudit`, `@FlashMultiTenant`, `@FlashWebhook`, and `@FeatureGuard` are now deprecated. Their functionality is consolidated into `@FlashEntity`:
+`@FlashAudit`, `@FlashMultiTenant`, `@FlashWebhook`, and `@FeatureGuard` were deprecated in 2.0 and **removed in 5.0** (see [v4.x → v5.0.0](#v4x--v500)). Their functionality is consolidated into `@FlashEntity`:
 
 | Before | After |
 |--------|-------|
@@ -276,7 +301,7 @@ No migration needed — existing behavior is preserved. This is additive.
 | `@FlashWebhook` | `@FlashEntity(webhook = true)` |
 | `@FeatureGuard(max = 100)` | `@FlashEntity(maxRecords = 100)` |
 
-The old annotations still work but emit deprecation warnings. They will be removed in the next major version.
+The old annotations still worked, with deprecation warnings, until 5.0.
 
 ---
 

@@ -10,14 +10,14 @@ Imagine a SaaS school management app. Three schools share the same application a
 
 All schools have students in the same `students` table. When School Alpha calls `GET /api/students`, it must see **only its own students** — never Beta's or Gamma's.
 
-Without `@FlashMultiTenant`, you'd have to manually:
+Without `tenantField`, you'd have to manually:
 1. Add `WHERE schoolId = 'alpha'` to every query
 2. Check on every PUT/DELETE that the student belongs to the requesting school
 3. Force the schoolId on every CREATE
 
 Forget just once → data leaks between schools.
 
-**`@FlashMultiTenant` eliminates this entirely.** You declare which field identifies the owner, and FlashAPI guarantees isolation across all operations automatically.
+**`@FlashEntity(tenantField = ...)` eliminates this entirely.** You declare which field identifies the owner, and FlashAPI guarantees isolation across all operations automatically.
 
 ---
 
@@ -34,8 +34,7 @@ The default resolver reads the `X-Tenant-Id` header, which **any client can set*
 
 ```java
 @Entity
-@FlashEntity
-@FlashMultiTenant(field = "schoolId")
+@FlashEntity(tenantField = "schoolId")
 public class Student {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -75,15 +74,15 @@ That's it. One annotation, and FlashAPI guarantees:
 
 ---
 
-## @FlashMultiTenant Annotation
+## The `tenantField` attribute
 
 ```java
-@FlashMultiTenant(field = "tenantId")
+@FlashEntity(tenantField = "tenantId")
 ```
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `field` | String | `"tenantId"` | Java field name storing the tenant identifier |
+| `tenantField` | String | `""` | Java field name storing the tenant identifier. Empty = no isolation |
 
 The field must:
 - Exist on the entity class
@@ -226,7 +225,7 @@ curl "http://localhost:8080/api/documents/export?format=csv" \
 
 ## Missing Tenant Context
 
-If a request reaches a `@FlashMultiTenant` entity without a tenant header:
+If a request reaches an entity with a `tenantField` without a tenant header:
 
 ```json
 HTTP 400 Bad Request
@@ -243,9 +242,8 @@ Non-multi-tenant entities are unaffected — they don't require the header.
 
 ```java
 @Entity
-@FlashEntity
+@FlashEntity(tenantField = "orgId")
 @FlashSecured(roles = "USER")
-@FlashMultiTenant(field = "orgId")
 public class Project { ... }
 ```
 
@@ -257,8 +255,7 @@ A request without a tenant header gets `400` before security is checked.
 
 ```java
 @Entity
-@FlashEntity(softDelete = true)
-@FlashMultiTenant(field = "tenantId")
+@FlashEntity(softDelete = true, tenantField = "tenantId")
 public class Task { ... }
 ```
 
@@ -276,8 +273,7 @@ Audit entries are NOT tenant-filtered — they record the global history. If you
 
 ```java
 @Entity
-@FlashEntity
-@FlashMultiTenant(field = "organizationId")
+@FlashEntity(tenantField = "organizationId")
 @FlashSecured(roles = "MEMBER")
 public class Invoice {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -318,8 +314,7 @@ Tenant doesn't have to mean "organization" — it can be a user:
 
 ```java
 @Entity
-@FlashEntity
-@FlashMultiTenant(field = "userId")
+@FlashEntity(tenantField = "userId")
 public class Note {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -349,11 +344,11 @@ But note: if you hide it AND the field is the tenant field, FlashAPI still sets 
 
 **Q: Can I have multiple tenant fields?**
 
-No. One `@FlashMultiTenant` per entity with one field. For composite tenant keys, use a single concatenated string (e.g., `"org:team"`) and resolve it in a custom `TenantResolver`.
+No. One `tenantField` per entity. For composite tenant keys, use a single concatenated string (e.g., `"org:team"`) and resolve it in a custom `TenantResolver`.
 
 **Q: What if I want some entities tenant-scoped and others shared?**
 
-Only annotate the entities that need isolation. Entities without `@FlashMultiTenant` are global — accessible regardless of the tenant header.
+Only annotate the entities that need isolation. Entities without `tenantField` are global — accessible regardless of the tenant header.
 
 **Q: Does multi-tenancy work with custom services (Level 2)?**
 
@@ -373,7 +368,7 @@ Not through FlashAPI's generated endpoints. The tenant context is always enforce
 
 **Q: What about database-level multi-tenancy (separate schemas)?**
 
-`@FlashMultiTenant` is row-level isolation (discriminator column). For schema-level or database-level isolation, use Spring's `AbstractRoutingDataSource` and exclude FlashAPI from tenant handling — let the datasource routing handle it.
+`tenantField` is row-level isolation (discriminator column). For schema-level or database-level isolation, use Spring's `AbstractRoutingDataSource` and exclude FlashAPI from tenant handling — let the datasource routing handle it.
 
 ## Data scope inside a tenant
 

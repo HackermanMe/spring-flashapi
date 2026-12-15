@@ -80,13 +80,13 @@ public @interface FlashEntity {
      */
     int rateLimitWindow() default 60;
 
-    /** Enable audit logging for this entity. Replaces @FlashAudit. */
+    /** Enable audit logging for this entity. */
     boolean audit() default true;
 
     /** Log individual field changes (old → new). Only used if audit=true. */
     boolean trackFields() default false;
 
-    /** Field name for multi-tenant isolation. Replaces @FlashMultiTenant. Empty = disabled. */
+    /** Field name for multi-tenant isolation. Empty = disabled. */
     String tenantField() default "";
 
     /**
@@ -95,7 +95,7 @@ public @interface FlashEntity {
      */
     String scopeField() default "";
 
-    /** Enable webhook notifications on write operations. Replaces @FlashWebhook. */
+    /** Enable webhook notifications on write operations. */
     boolean webhook() default false;
 
     /** Webhook events to fire. Only used if webhook=true. */
@@ -113,6 +113,6 @@ public @interface FlashEntity {
     /** Send WebSocket events when records change. */
     boolean websocket() default true;
 
-    /** Maximum records allowed (0 = unlimited). Replaces @FeatureGuard(max). */
+    /** Maximum records allowed (0 = unlimited). */
     long maxRecords() default 0;
 }

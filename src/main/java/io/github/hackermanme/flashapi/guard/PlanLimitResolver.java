@@ -4,7 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Pluggable interface for resolving record-count limits dynamically (e.g., per tenant/plan).
- * Register as a Spring bean to override the static @FeatureGuard(max) value.
+ * Register as a Spring bean to override the static @FlashEntity(maxRecords) value.
  *
  * <pre>
  * &#64;Bean

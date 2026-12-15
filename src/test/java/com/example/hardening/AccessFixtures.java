@@ -1,6 +1,5 @@
 package com.example.hardening;
 
-import io.github.hackermanme.flashapi.annotation.FlashAudit;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import jakarta.persistence.Entity;
@@ -59,8 +58,7 @@ final class AccessFixtures {
 
     /** Everything optional turned off; rate limited to prove the global switch. */
     @Entity(name = "Discreet")
-    @FlashEntity(export = false, bulk = false, websocket = false, rateLimit = true, rateLimitRequests = 2)
-    @FlashAudit(enabled = false)
+    @FlashEntity(export = false, bulk = false, websocket = false, audit = false, rateLimit = true, rateLimitRequests = 2)
     public static class Discreet {
         @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
         private Long id;

@@ -44,7 +44,7 @@ public class Product {
 - Export (CSV, XLSX, PDF)
 - Bulk operations
 - OpenAPI documentation
-- Audit trail (if `@FlashAudit` added)
+- Audit trail (unless `audit = false`)
 - Soft delete (if `softDelete = true`)
 - Cache (if `cache = true`)
 - Rate limiting (if `rateLimit = true`)

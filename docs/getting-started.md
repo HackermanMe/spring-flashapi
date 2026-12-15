@@ -114,7 +114,7 @@ Additional endpoints when features are enabled:
 | Method | Endpoint | Condition |
 |--------|----------|-----------|
 | POST | `/api/products/{id}/restore` | `softDelete = true` on `@FlashEntity` |
-| GET | `/api/products/{id}/history` | `@FlashAudit` on entity |
+| GET | `/api/products/{id}/history` | `audit = true` on the entity (the default) |
 
 Swagger UI is auto-available at **`/api/docs`** with no extra configuration.
 
