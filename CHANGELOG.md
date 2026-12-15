@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.1](https://github.com/HackermanMe/spring-flashapi/compare/v4.0.0...v4.0.1) (2026-12-15)
+
+
+### Documentation
+
+* point the installation example to version 4.0.0 ([a1b6899](https://github.com/HackermanMe/spring-flashapi/commit/a1b6899b64ba923ed83cb98719073491b3178100))
+
 ## [4.0.0](https://github.com/HackermanMe/spring-flashapi/compare/v3.2.0...v4.0.0) (2026-12-14)
 
 
