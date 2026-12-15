@@ -200,7 +200,7 @@ Soft delete has no global switch on purpose: turning it off would bring deleted 
 Properties provide global defaults. Entity-level annotations override them:
 
 - `@FlashEntity(softDelete = true)` enables soft delete for one entity even if it's not the global default
-- `@FlashAudit(enabled = false)` disables audit for one entity even if globally enabled
+- `@FlashEntity(audit = false)` disables audit for one entity even if globally enabled
 - `@FlashEntity(cache = true)` enables caching for one entity without changing the global config
 - `@FlashEntity(rateLimit = true)` enables rate limiting for one entity
 

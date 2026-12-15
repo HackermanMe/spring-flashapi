@@ -369,7 +369,7 @@ No. FlashAPI requires an `Instant` field. The timestamp records when the deletio
 
 The field name is configured globally via `flashapi.soft-delete.column-name`. All entities with `softDelete = true` must use the same field name.
 
-**Q: Does soft delete work with `@FlashAudit`?**
+**Q: Does soft delete work with audit?**
 
 Yes. A soft delete produces a `DELETE` audit entry. A restore produces an `UPDATE` audit entry. The full lifecycle is captured.
 

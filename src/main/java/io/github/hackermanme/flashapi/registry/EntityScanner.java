@@ -9,12 +9,10 @@ import java.io.UncheckedIOException;
 import java.io.InputStream;
 import java.io.IOException;
 import io.github.hackermanme.flashapi.autoconfigure.FlashProperties;
-import io.github.hackermanme.flashapi.annotation.FlashAudit;
 import io.github.hackermanme.flashapi.annotation.FlashCounter;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
 import io.github.hackermanme.flashapi.annotation.FlashExportExclude;
 import io.github.hackermanme.flashapi.annotation.FlashHidden;
-import io.github.hackermanme.flashapi.annotation.FlashMultiTenant;
 import io.github.hackermanme.flashapi.annotation.FlashReadOnly;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.annotation.FlashWriteOnly;
@@ -22,6 +20,7 @@ import io.github.hackermanme.flashapi.counter.CounterDescriptor;
 import jakarta.persistence.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
@@ -84,10 +83,29 @@ public final class EntityScanner {
         List<Class<?>> entities = new ArrayList<>();
         for (String basePackage : basePackages) {
             for (BeanDefinition candidate : scanner.findCandidateComponents(basePackage)) {
+                refuseRemovedAnnotations(candidate);
                 entities.add(load(candidate.getBeanClassName()));
             }
         }
         return entities;
+    }
+
+    private static final String ANNOTATIONS = "io.github.hackermanme.flashapi.annotation.";
+    private static final Map<String, String> REMOVED = Map.of(
+            "FlashAudit", "@FlashEntity(audit, trackFields)",
+            "FlashMultiTenant", "@FlashEntity(tenantField)",
+            "FlashWebhook", "@FlashEntity(webhook, webhookEvents)",
+            "FeatureGuard", "@FlashEntity(maxRecords)");
+
+    /** The JVM ignores an annotation it cannot load: an old tenant rule would silently stop applying. */
+    private static void refuseRemovedAnnotations(BeanDefinition candidate) {
+        if (!(candidate instanceof AnnotatedBeanDefinition annotated)) return;
+        REMOVED.forEach((name, replacement) -> {
+            if (annotated.getMetadata().hasAnnotation(ANNOTATIONS + name)) {
+                throw new IllegalStateException("FlashAPI: " + candidate.getBeanClassName() + " uses @" + name
+                        + ", which no longer exists. Use " + replacement + " instead");
+            }
+        });
     }
 
     /** What findEntities found when the application was built. */
@@ -113,12 +131,6 @@ public final class EntityScanner {
 
     private static EntityMetadata buildMetadata(Class<?> clazz, FlashProperties features, Predicate<Class<?>> hasService) {
         FlashEntity annotation = clazz.getAnnotation(FlashEntity.class);
-        FlashAudit auditAnnotation = clazz.getAnnotation(FlashAudit.class);
-        FlashMultiTenant multiTenantAnnotation = clazz.getAnnotation(FlashMultiTenant.class);
-        io.github.hackermanme.flashapi.annotation.FlashWebhook webhookAnnotation =
-                clazz.getAnnotation(io.github.hackermanme.flashapi.annotation.FlashWebhook.class);
-        io.github.hackermanme.flashapi.annotation.FeatureGuard guardAnnotation =
-                clazz.getAnnotation(io.github.hackermanme.flashapi.annotation.FeatureGuard.class);
 
         String path = annotation.path().isEmpty() ? pluralize(clazz.getSimpleName()) : annotation.path();
         Set<CrudOperation> ops = resolveOperations(annotation);
@@ -127,26 +139,13 @@ public final class EntityScanner {
                     .collect(Collectors.toUnmodifiableSet());
         }
 
-        // @FlashAudit wins: @FlashEntity(audit) is true by default and would hide enabled = false
-        boolean auditEnabled = features.getAudit().isEnabled()
-                && (auditAnnotation != null ? auditAnnotation.enabled() : annotation.audit());
-        boolean auditTrackFields = annotation.trackFields()
-                || (auditAnnotation != null && auditAnnotation.trackFields());
-
-        // Tenant: @FlashEntity(tenantField) takes precedence, fallback to @FlashMultiTenant
-        String tenantField = !annotation.tenantField().isEmpty() ? annotation.tenantField()
-                : (multiTenantAnnotation != null ? multiTenantAnnotation.field() : null);
-
-        // Webhook: @FlashEntity(webhook) takes precedence, fallback to @FlashWebhook
-        boolean webhookEnabled = features.getWebhook().isEnabled()
-                && (annotation.webhook() || webhookAnnotation != null);
+        boolean auditEnabled = features.getAudit().isEnabled() && annotation.audit();
+        boolean auditTrackFields = annotation.trackFields();
+        String tenantField = annotation.tenantField().isEmpty() ? null : annotation.tenantField();
+        boolean webhookEnabled = features.getWebhook().isEnabled() && annotation.webhook();
         String[] webhookEvents = annotation.webhook() ? annotation.webhookEvents()
-                : (webhookAnnotation != null ? webhookAnnotation.events()
-                : new String[]{"CREATE", "UPDATE", "DELETE"});
-
-        // Feature guard: @FlashEntity(maxRecords) takes precedence, fallback to @FeatureGuard
-        long maxRecords = annotation.maxRecords() > 0 ? annotation.maxRecords()
-                : (guardAnnotation != null && guardAnnotation.max() > 0 ? guardAnnotation.max() : 0);
+                : new String[]{"CREATE", "UPDATE", "DELETE"};
+        long maxRecords = Math.max(annotation.maxRecords(), 0);
 
         List<FieldMetadata> fields = new ArrayList<>();
         List<RelationMetadata> relations = new ArrayList<>();
@@ -192,7 +191,7 @@ public final class EntityScanner {
                     .anyMatch(f -> f.name().equals(tenantField));
             if (!hasTenantJavaField) {
                 throw new IllegalStateException(
-                        "@FlashMultiTenant on " + clazz.getName() + " references field '" + tenantField
+                        "@FlashEntity(tenantField) on " + clazz.getName() + " references field '" + tenantField
                                 + "' which does not exist on the entity");
             }
         }

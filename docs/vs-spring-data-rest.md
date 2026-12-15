@@ -76,9 +76,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {}
 **FlashAPI approach:**
 ```java
 @Entity
-@FlashEntity(audit = true)
+@FlashEntity(audit = true, tenantField = "tenantId")
 @FlashSecured(ownerField = "author", ownerAdminRoles = "ADMIN")
-@FlashMultiTenant(field = "tenantId")
 public class Post {
     @Id @GeneratedValue
     private Long id;
@@ -116,8 +115,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {}
 **Step 3:** Replace annotation
 ```java
 @Entity
-@FlashEntity(audit = true)  // ← Changed from @RepositoryRestResource
-@FlashMultiTenant(field = "tenantId")
+@FlashEntity(audit = true, tenantField = "tenantId")  // ← Changed from @RepositoryRestResource
 public class Product { ... }
 ```
 

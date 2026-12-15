@@ -36,9 +36,8 @@ Every production REST API needs:
 
 ```java
 @Entity
-@FlashEntity(audit = true)
+@FlashEntity(audit = true, tenantField = "tenantId")
 @FlashSecured(ownerField = "author", ownerAdminRoles = "ADMIN")
-@FlashMultiTenant(field = "tenantId")
 public class Invoice {
     @Id @GeneratedValue
     private Long id;
@@ -95,9 +94,8 @@ When you start a new Spring Boot project, you write:
 ```java
 // This is your ENTIRE backend for a multi-tenant invoice system
 @Entity
-@FlashEntity(audit = true)
+@FlashEntity(audit = true, tenantField = "tenantId")
 @FlashSecured(ownerField = "author")
-@FlashMultiTenant(field = "tenantId")
 public class Invoice { /* fields */ }
 ```
 

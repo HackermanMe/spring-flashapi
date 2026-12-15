@@ -3,7 +3,6 @@ package com.example.hardening;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
-import io.github.hackermanme.flashapi.annotation.FlashAudit;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
 import io.github.hackermanme.flashapi.audit.AuditRelay;
 import io.github.hackermanme.flashapi.audit.AuditSink;
@@ -45,8 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuditRelayTest {
 
     @Entity(name = "Payslip")
-    @FlashEntity(tenantField = "tenantId")
-    @FlashAudit(trackFields = true)
+    @FlashEntity(tenantField = "tenantId", trackFields = true)
     public static class Payslip {
         @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
         Long id;

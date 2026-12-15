@@ -10,8 +10,7 @@ FlashAPI automatically records every create, update, and delete operation in a d
 
 ```java
 @Entity
-@FlashEntity
-@FlashAudit(trackFields = true)
+@FlashEntity(trackFields = true)
 public class Invoice {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -46,24 +45,24 @@ flashapi.audit.enabled=true
 
 ---
 
-## @FlashAudit Annotation
+## Audit on `@FlashEntity`
 
 | Attribute     | Type    | Default | Description                                              |
 |---------------|---------|---------|----------------------------------------------------------|
-| `enabled`     | boolean | `true`  | Enable/disable audit for this entity                     |
+| `audit`       | boolean | `true`  | Enable/disable audit for this entity                     |
 | `trackFields` | boolean | `false` | Record field-level diffs (old value / new value per field)|
 
 ```java
 // Audit enabled, but no field diffs
-@FlashAudit
+@FlashEntity
 public class Customer { ... }
 
 // Audit with field-level change tracking
-@FlashAudit(trackFields = true)
+@FlashEntity(trackFields = true)
 public class Invoice { ... }
 
 // Audit explicitly disabled
-@FlashAudit(enabled = false)
+@FlashEntity(audit = false)
 public class TemporaryLog { ... }
 ```
 
@@ -392,7 +391,7 @@ The audit table grows proportionally to write traffic. With `trackFields = true`
 1. **Disable field tracking** for high-churn entities where diffs are not needed:
 
    ```java
-   @FlashAudit(trackFields = false)
+   @FlashEntity(trackFields = false)
    public class EventLog { ... }
    ```
 
@@ -534,7 +533,7 @@ This works with any Spring Security authentication mechanism (JWT, OAuth2, sessi
 
 **Q: Can I disable audit for a single entity without disabling it globally?**
 
-Yes. Use `@FlashAudit(enabled = false)` on that entity. The global `flashapi.audit.enabled` property is a kill-switch; per-entity annotation takes precedence when the global flag is `true`.
+Yes. Use `@FlashEntity(audit = false)` on that entity. The global `flashapi.audit.enabled` property is a kill-switch; per-entity annotation takes precedence when the global flag is `true`.
 
 **Q: Does audit impact performance?**
 

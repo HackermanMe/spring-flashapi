@@ -181,13 +181,13 @@ The UI auto-refreshes every 5 seconds. No manual reload needed.
 The dashboard automatically detects:
 
 - All entities annotated with `@FlashEntity`
-- Which entities have `@FlashWebhook` → shows "webhook" badge
+- Which entities have `@FlashEntity(webhook = true)` → shows "webhook" badge
 - Which entities have `auditEnabled = true` → shows "audit" badge
 - Which entities have `softDelete = true` → shows "soft-delete" badge
 - Which entities have rate limiting → shows "rate-limit" badge
 - Which entities are multi-tenant → shows "multi-tenant" badge
 
-When you add `@FlashWebhook` to a new entity and restart, the dashboard picks it up automatically. No dashboard configuration change needed.
+When you set `webhook = true` on a new entity and restart, the dashboard picks it up automatically. No dashboard configuration change needed.
 
 ---
 
@@ -247,6 +247,6 @@ Each instance has its own metrics. The dashboard shows metrics for the instance 
 
 Yes. The `Access-Control-Allow-Origin: *` header on the JSON endpoint allows cross-origin requests. The HTML page can be embedded in any iframe.
 
-**Q: What happens if I add @FlashWebhook to an entity later?**
+**Q: What happens if I enable webhooks on an entity later?**
 
 Restart the application. The dashboard auto-discovers the new annotation and shows the "webhook" badge. Metrics start counting from zero for the new feature.

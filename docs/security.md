@@ -356,7 +356,7 @@ Request → Tenant Resolution → Security Check → Rate Limit → Business Log
 Security checks happen **before** rate limiting. This means:
 - Unauthenticated requests never consume rate limit tokens
 - A 401/403 is returned immediately without touching the database
-- For `@FlashMultiTenant` entities, tenant resolution happens first (400 if missing header)
+- For entities with a `tenantField`, tenant resolution happens first (400 if missing header)
 
 ---
 
@@ -510,8 +510,7 @@ public class Document { ... }
 
 ```java
 @Entity
-@FlashEntity
-@FlashAudit(trackFields = true)
+@FlashEntity(trackFields = true)
 @FlashSecured(roles = "EDITOR")
 public class Report { ... }
 ```

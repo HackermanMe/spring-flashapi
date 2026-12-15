@@ -1,6 +1,6 @@
 # Webhooks
 
-FlashAPI can notify external systems when data changes. Add `@FlashWebhook` to an entity, configure a URL, and FlashAPI sends an HTTP POST on every create, update, or delete.
+FlashAPI can notify external systems when data changes. Set `webhook = true` on an entity, configure a URL, and FlashAPI sends an HTTP POST on every create, update, or delete.
 
 ---
 
@@ -10,8 +10,7 @@ FlashAPI can notify external systems when data changes. Add `@FlashWebhook` to a
 
 ```java
 @Entity
-@FlashEntity
-@FlashWebhook
+@FlashEntity(webhook = true)
 public class Order {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -62,21 +61,21 @@ X-FlashAPI-Entity: Order
 
 ---
 
-## @FlashWebhook Annotation
+## Webhooks on `@FlashEntity`
 
 ```java
-@FlashWebhook(events = {"CREATE", "UPDATE", "DELETE"})
+@FlashEntity(webhook = true, webhookEvents = {"CREATE", "UPDATE", "DELETE"})
 ```
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `events` | String[] | `{"CREATE", "UPDATE", "DELETE"}` | Events that trigger webhooks |
+| `webhookEvents` | String[] | `{"CREATE", "UPDATE", "DELETE"}` | Events that trigger webhooks |
 
 ### Selective events
 
 ```java
 // Only fire on create and delete, not updates
-@FlashWebhook(events = {"CREATE", "DELETE"})
+@FlashEntity(webhook = true, webhookEvents = {"CREATE", "DELETE"})
 public class Payment { ... }
 ```
 
@@ -231,8 +230,7 @@ Your Slack incoming webhook receives the JSON payload. Use a middleware (AWS Lam
 
 ```java
 @Entity
-@FlashEntity
-@FlashWebhook(events = {"CREATE", "UPDATE", "DELETE"})
+@FlashEntity(webhook = true, webhookEvents = {"CREATE", "UPDATE", "DELETE"})
 public class Product { ... }
 ```
 
@@ -242,8 +240,7 @@ Your search indexing service receives every change and updates Elasticsearch/Alg
 
 ```java
 @Entity
-@FlashEntity
-@FlashWebhook(events = {"UPDATE", "DELETE"})
+@FlashEntity(webhook = true, webhookEvents = {"UPDATE", "DELETE"})
 public class SensitiveRecord { ... }
 ```
 
@@ -276,7 +273,7 @@ Webhook payloads include the `tenantId` field in `data` (if visible). Your recei
 
 ### With Soft Delete
 
-No event is sent when the transaction rolls back. A soft delete fires a `DELETE` event. A restore does NOT fire a webhook (it's mapped to UPDATE internally, and `@FlashWebhook` checks the annotation's `events` list).
+No event is sent when the transaction rolls back. A soft delete fires a `DELETE` event. A restore does NOT fire a webhook (it's mapped to UPDATE internally, and the entity's `webhookEvents` are checked list).
 
 ### With @FlashSecured
 
@@ -288,7 +285,7 @@ Webhooks fire regardless of who triggered the operation — they're a server-sid
 
 **Q: What happens if no URLs are configured?**
 
-Nothing. The dispatcher is a no-op when `urls` is empty. `@FlashWebhook` has no effect without at least one URL.
+Nothing. The dispatcher is a no-op when `urls` is empty. `webhook = true` has no effect without at least one URL.
 
 **Q: Can I configure different URLs per entity?**
 

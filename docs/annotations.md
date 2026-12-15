@@ -37,12 +37,12 @@ This generates: `GET/POST /products`, `GET/PUT/DELETE /products/{id}`
 | `rateLimitWindow` | int | `60` | Rate limit window in seconds |
 | `lookupField` | String | `""` | Use a custom field instead of the primary key in URLs (e.g. a UUID field) |
 | `currentUserField` | String | `""` | Auto-inject authenticated user into this field on CREATE; stripped from body, read-only on UPDATE |
-| `audit` | boolean | `false` | Enable audit logging (replaces `@FlashAudit`) |
+| `audit` | boolean | `true` | Enable audit logging |
 | `trackFields` | boolean | `false` | Log field-level changes. Only used if `audit=true` |
-| `tenantField` | String | `""` | Field name for multi-tenant isolation (replaces `@FlashMultiTenant`) |
-| `webhook` | boolean | `false` | Enable webhook notifications (replaces `@FlashWebhook`) |
+| `tenantField` | String | `""` | Field name for multi-tenant isolation |
+| `webhook` | boolean | `false` | Enable webhook notifications |
 | `webhookEvents` | String[] | `{"CREATE","UPDATE","DELETE"}` | Webhook events to fire. Only used if `webhook=true` |
-| `maxRecords` | long | `0` | Max records allowed, 0 = unlimited (replaces `@FeatureGuard`) |
+| `maxRecords` | long | `0` | Max records allowed, 0 = unlimited |
 
 > All entities are automatically documented in the [OpenAPI spec](openapi.md) served at `/api/docs`.
 
@@ -87,10 +87,10 @@ DELETE /api/orders/{trackingId}                 — delete by UUID
 > | Endpoint | Requires |
 > |----------|----------|
 > | `POST /api/orders/{trackingId}/restore` | `@FlashEntity(softDelete = true)` |
-> | `GET /api/orders/{trackingId}/history` | `@FlashAudit` on the entity |
+> | `GET /api/orders/{trackingId}/history` | `@FlashEntity(audit = true)` (the default) |
 >
 > If `softDelete` is not enabled, `DELETE` is a permanent deletion and there is no restore endpoint.
-> If `@FlashAudit` is absent, no history endpoint is generated.
+> If `audit = false`, no history endpoint is generated.
 
 Bulk operations also use the lookup field automatically:
 ```json
@@ -118,27 +118,7 @@ The OpenAPI/Swagger documentation at `/api/docs` automatically reflects the look
 - `Category` → `categories`
 - `Address` → `addresses`
 
-### `@FlashAudit` *(deprecated)*
-
-> **Use `@FlashEntity(audit = true, trackFields = true)` instead.** Still functional for backward compatibility.
-
-### `@FlashWebhook` *(deprecated)*
-
-> **Use `@FlashEntity(webhook = true)` instead.** Customize events with `webhookEvents = {"CREATE", "DELETE"}`. Still functional for backward compatibility.
-
-Configure receiver URLs via `flashapi.webhook.urls`. See [Webhooks](webhooks.md) for full details.
-
-### `@FlashMultiTenant` *(deprecated)*
-
-> **Use `@FlashEntity(tenantField = "tenantId")` instead.** Still functional for backward compatibility.
-
-See [Multi-Tenancy](multi-tenancy.md) for full details.
-
-### `@FeatureGuard` *(deprecated)*
-
-> **Use `@FlashEntity(maxRecords = 100)` instead.** Still functional for backward compatibility.
-
-See [Feature Guard](feature-guard.md) for full details.
+> `@FlashAudit`, `@FlashWebhook`, `@FlashMultiTenant` and `@FeatureGuard` were removed in 5.0. Their settings are the `audit`, `trackFields`, `webhook`, `webhookEvents`, `tenantField` and `maxRecords` attributes above. See [Webhooks](webhooks.md), [Multi-Tenancy](multi-tenancy.md) and [Feature Guard](feature-guard.md).
 
 ### `@FlashSecured`
 
@@ -357,8 +337,7 @@ See [custom-service.md](custom-service.md#flashroute-the-rules-of-an-entity-on-y
 
 ```java
 @Entity
-@FlashEntity(softDelete = true)
-@FlashAudit(trackFields = true)
+@FlashEntity(softDelete = true, trackFields = true)
 public class User {
 
     @Id @GeneratedValue

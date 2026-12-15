@@ -6,8 +6,7 @@ FlashAPI can enforce maximum record counts per entity, useful for SaaS plan enfo
 
 ```java
 @Entity
-@FlashEntity
-@FeatureGuard(max = 100)
+@FlashEntity(maxRecords = 100)
 public class Project {
     // Maximum 100 projects can be created
 }
@@ -27,7 +26,7 @@ Any `POST` (create) or `POST /bulk` (bulk create) that would exceed the limit re
 Limits are resolved in this order:
 
 1. **`PlanLimitResolver` bean** (dynamic, per-request) -- highest priority
-2. **`@FeatureGuard(max)` annotation** (static, per-entity)
+2. **`@FlashEntity(maxRecords)`** (static, per-entity)
 3. **No limit** -- if neither is configured, no restriction applies
 
 ## Dynamic Limits with PlanLimitResolver
@@ -77,7 +76,7 @@ Bulk create operations check the limit **before** inserting. The guard verifies 
 ## Configuration
 
 No additional configuration properties are needed. The feature activates automatically when:
-- `@FeatureGuard` is present on an entity class, or
+- `maxRecords` is set on a `@FlashEntity`, or
 - A `PlanLimitResolver` bean is registered in the application context
 
 ## Notes
