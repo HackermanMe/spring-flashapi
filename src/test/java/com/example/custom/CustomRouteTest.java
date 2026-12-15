@@ -87,6 +87,36 @@ class CustomRouteTest {
         assertThat(events.heard).hasSize(3);
     }
 
+    // --- what an entity returned by a route shows ---
+
+    @Test
+    void anEntityReturnedByARouteKeepsItsHiddenAttributesBack() throws Exception {
+        long id = ticket("acme", "ann");
+        jdbc.update("update ticket set internal_note = 'secret', pin = '1234' where id = ?", id);
+
+        mvc.perform(as(get("/api/tickets/" + id + "/raw"), "ann"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("t"))
+                .andExpect(jsonPath("$.internalNote").doesNotExist()).andExpect(jsonPath("$.pin").doesNotExist());
+        mvc.perform(as(get("/api/tickets/raw"), "ann"))
+                .andExpect(jsonPath("$[0].title").value("t"))
+                .andExpect(jsonPath("$[0].internalNote").doesNotExist()).andExpect(jsonPath("$[0].pin").doesNotExist());
+        mvc.perform(as(get("/api/tickets/rawpage"), "ann"))
+                .andExpect(jsonPath("$.content[0].title").value("t"))
+                .andExpect(jsonPath("$.content[0].internalNote").doesNotExist())
+                .andExpect(jsonPath("$.content[0].pin").doesNotExist());
+    }
+
+    @Test
+    void theRoutesOfTheApplicationAreInTheOpenApiDocument() throws Exception {
+        mvc.perform(get("/api/docs/openapi.json"))
+                .andExpect(jsonPath("$.paths['/api/tickets/{id}/close'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/tickets/{id}/close'].post.responses.default").exists())
+                .andExpect(jsonPath("$.paths['/plain/titles'].get.responses.default").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.Ticket.properties.title").exists())
+                .andExpect(jsonPath("$.components.schemas.Ticket.properties.internalNote").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.Ticket.properties.pin").doesNotExist());
+    }
+
     // --- custom routes ---
 
     @Test

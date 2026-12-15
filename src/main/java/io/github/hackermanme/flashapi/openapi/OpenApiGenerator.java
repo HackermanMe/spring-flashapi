@@ -155,6 +155,7 @@ public final class OpenApiGenerator {
         } else {
             responses.put("200", Map.of("description", "Success"));
         }
+        if (endpoint.flashRoute()) responses.put("default", Map.of("$ref", "#/components/responses/Problem"));
         op.put("responses", responses);
 
         return op;
@@ -165,9 +166,12 @@ public final class OpenApiGenerator {
         schema.put("type", "object");
         Map<String, Object> props = new LinkedHashMap<>();
 
+        Set<String> shown = entities.stream().filter(e -> e.entityClass() == dtoClass).findFirst()
+                .map(e -> e.visibleFields().stream().map(FieldMetadata::name).collect(java.util.stream.Collectors.toSet())).orElse(null);
         for (java.lang.reflect.Field field : getAllFields(dtoClass)) {
             if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
             if (field.isSynthetic()) continue;
+            if (shown != null && !shown.contains(field.getName())) continue; // hidden attributes stay out of the document
             Map<String, Object> fieldSchema = new LinkedHashMap<>();
             fieldSchema.put("type", mapJavaType(field.getType()));
             String format = mapJavaFormat(field.getType());

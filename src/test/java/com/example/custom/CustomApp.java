@@ -2,7 +2,9 @@ package com.example.custom;
 
 import io.github.hackermanme.flashapi.annotation.EnableFlashApi;
 import io.github.hackermanme.flashapi.annotation.FlashEntity;
+import io.github.hackermanme.flashapi.annotation.FlashHidden;
 import io.github.hackermanme.flashapi.annotation.FlashReadOnly;
+import io.github.hackermanme.flashapi.annotation.FlashWriteOnly;
 import io.github.hackermanme.flashapi.annotation.FlashRoute;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.annotation.FlashService;
@@ -18,6 +20,7 @@ import jakarta.persistence.Id;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -60,6 +63,10 @@ public class CustomApp {
         public String tenantId;
         @FlashReadOnly
         public String status = "OPEN";
+        @FlashHidden
+        public String internalNote;
+        @FlashWriteOnly
+        public String pin;
     }
 
     /** Nothing generated: the application writes every route. */
@@ -187,6 +194,24 @@ public class CustomApp {
         @GetMapping("/api/tickets/later")
         Callable<List<String>> later() {
             return this::titles;
+        }
+
+        @FlashRoute(entity = Ticket.class, operation = CrudOperation.READ)
+        @GetMapping("/api/tickets/{id}/raw")
+        Ticket raw(@PathVariable("id") Long id) {
+            return flash.find(Ticket.class, String.valueOf(id)).orElseThrow();
+        }
+
+        @FlashRoute(entity = Ticket.class, operation = CrudOperation.LIST)
+        @GetMapping("/api/tickets/raw")
+        List<Ticket> rawList() {
+            return flash.list(Ticket.class, PageRequest.of(0, 10), Map.of()).getContent();
+        }
+
+        @FlashRoute(entity = Ticket.class, operation = CrudOperation.LIST)
+        @GetMapping("/api/tickets/rawpage")
+        Page<Ticket> rawPage() {
+            return flash.list(Ticket.class, PageRequest.of(0, 10), Map.of());
         }
 
         @FlashRoute(entity = Ticket.class, operation = CrudOperation.READ)

@@ -255,9 +255,9 @@ Before the method runs, FlashAPI finds the tenant and data scope, checks the per
 
 - `operation` can be one the entity does not generate: `@FlashEntity(readonly = true)` with a few routes of yours works well.
 - The owner is read from the path variable `{id}`. Set `id = "orderId"` for another name, or `id = ""` if the route changes no record in particular: your method must then check the owners. A route that cannot check the owner stops the application at startup.
-- The method returns what you want: hidden and write-only attributes are **not** removed from an entity you return. Return a DTO, or annotate them for Jackson.
+- An entity you return (alone, in a list or in a `Page`) is shown as the generated routes show it: without its hidden and write-only attributes. Anything else you return, a DTO for instance, is sent as it is.
 - A `Callable` you return keeps the tenant. Work you start on another thread yourself (`@Async`, `CompletableFuture`) does **not**: `FlashOperations` would cover every tenant there. Read `TenantContext.get()` before, and set it in the other thread.
-- Your routes are not in FlashAPI's `openapi.json`.
+- Your routes are in `openapi.json`, with the FlashAPI error format, and the schema of an entity lists only the attributes it shows.
 
 The entity needs `@FlashEntity`: that is where the rules are. To generate no route at all, exclude every operation:
 

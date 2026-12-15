@@ -10,8 +10,14 @@ public record ControllerEndpoint(
         String summary,
         List<EndpointParameter> parameters,
         Class<?> requestBodyType,
-        Class<?> returnType
+        Class<?> returnType,
+        boolean flashRoute
 ) {
+
+    public ControllerEndpoint(String path, String httpMethod, String tag, String operationId, String summary,
+                              List<EndpointParameter> parameters, Class<?> requestBodyType, Class<?> returnType) {
+        this(path, httpMethod, tag, operationId, summary, parameters, requestBodyType, returnType, false);
+    }
 
     public record EndpointParameter(
             String name,
