@@ -1,6 +1,6 @@
 # Security (@FlashSecured)
 
-FlashAPI provides endpoint-level authorization through the `@FlashSecured` annotation. It controls **who can access which operations** on your entities — without implementing authentication itself.
+FlashAPI provides endpoint-level authorization through the `@FlashSecured` annotation. It controls **who can access which operations** on your entities - without implementing authentication itself.
 
 **Philosophy:** FlashAPI handles authorization (role checks). Authentication (login, tokens, sessions) is your responsibility via Spring Security. FlashAPI never stores credentials, issues tokens, or manages sessions.
 
@@ -76,16 +76,16 @@ Result: all endpoints for `Invoice` require the `ADMIN` role. Unauthenticated us
 
 For each incoming request, FlashAPI resolves the required roles in this order (first non-empty wins):
 
-1. **Specific operation** — `create()`, `update()`, `delete()`, `list()`
-2. **Group** — `write()` (applies to create/update/delete), `read()` (applies to list/read-by-id)
-3. **Global** — `roles()` (applies to all operations)
-4. **Implicit** — if annotation is present but all attributes are empty → requires any authenticated user
+1. **Specific operation** - `create()`, `update()`, `delete()`, `list()`
+2. **Group** - `write()` (applies to create/update/delete), `read()` (applies to list/read-by-id)
+3. **Global** - `roles()` (applies to all operations)
+4. **Implicit** - if annotation is present but all attributes are empty → requires any authenticated user
 
 ### Special Values
 
 | Value | Meaning |
 |-------|---------|
-| `"permitAll"` | No restriction — endpoint is public |
+| `"permitAll"` | No restriction - endpoint is public |
 | `"authenticated"` | Any authenticated user, no role check |
 | Any other string | Treated as a role (checked against `GrantedAuthority`) |
 
@@ -164,7 +164,7 @@ Users with `ADMIN` or `MODERATOR` roles can UPDATE/DELETE any entity regardless 
 
 By default, FlashAPI compares the owner field value with `auth.getName()` (from Spring Security's `Authentication`). This works when `getName()` returns the same value as the entity's owner field (e.g., a username stored as `String ownerId`).
 
-**Problem:** For `@ManyToOne` owner fields, FlashAPI compares `relatedEntity.@Id.toString()` with `auth.getName()`. But `auth.getName()` typically returns a username or email — not a database ID. This causes silent 403 Forbidden responses.
+**Problem:** For `@ManyToOne` owner fields, FlashAPI compares `relatedEntity.@Id.toString()` with `auth.getName()`. But `auth.getName()` typically returns a username or email - not a database ID. This causes silent 403 Forbidden responses.
 
 **Solution:** Register a `FlashPrincipalResolver` bean to control how the principal identity is extracted:
 
@@ -362,7 +362,7 @@ Security checks happen **before** rate limiting. This means:
 
 ## Integration with Spring Security
 
-FlashAPI reads the `SecurityContextHolder` to determine the current user. It does NOT configure Spring Security — that's your job.
+FlashAPI reads the `SecurityContextHolder` to determine the current user. It does NOT configure Spring Security - that's your job.
 
 ### Minimal Spring Security configuration
 
@@ -466,13 +466,13 @@ public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
 }
 ```
 
-For documentation, custom controllers are detected by springdoc-openapi (not by FlashAPI's built-in OpenAPI). See [openapi.md — Custom Controllers](openapi.md#custom-controllers-auth-etc) for setup details.
+For documentation, custom controllers are detected by springdoc-openapi (not by FlashAPI's built-in OpenAPI). See [openapi.md - Custom Controllers](openapi.md#custom-controllers-auth-etc) for setup details.
 
 ---
 
 ## Entities Without @FlashSecured
 
-Entities that do NOT have `@FlashSecured` are **completely open** — no authentication or authorization check is performed by FlashAPI. This is the default behavior and the zero-config experience.
+Entities that do NOT have `@FlashSecured` are **completely open** - no authentication or authorization check is performed by FlashAPI. This is the default behavior and the zero-config experience.
 
 If you want global security for all endpoints, configure it via Spring Security's `HttpSecurity`:
 
@@ -555,7 +555,7 @@ No. It complements it. Spring Security handles authentication (who are you?). `@
 
 **Q: What if I have Spring Security but no @FlashSecured?**
 
-The entity's endpoints have no FlashAPI-level role check. But Spring Security's filter chain still applies — if you configured `authorizeHttpRequests` to require auth on `/api/**`, that still works.
+The entity's endpoints have no FlashAPI-level role check. But Spring Security's filter chain still applies - if you configured `authorizeHttpRequests` to require auth on `/api/**`, that still works.
 
 **Q: Can I use @FlashSecured without any Spring Security configuration?**
 
@@ -567,7 +567,7 @@ Yes. `"ADMIN"` and `"admin"` are different. Convention: use UPPERCASE for role n
 
 **Q: Can I require multiple roles (AND logic)?**
 
-No. `@FlashSecured` uses OR logic — any matching role grants access. For AND logic, implement a custom `SecurityFilterChain` or use Spring Security's `@PreAuthorize` on a custom controller (Level 3 progressive disclosure).
+No. `@FlashSecured` uses OR logic - any matching role grants access. For AND logic, implement a custom `SecurityFilterChain` or use Spring Security's `@PreAuthorize` on a custom controller (Level 3 progressive disclosure).
 
 **Q: What about row-level security (e.g., user can only see their own orders)?**
 

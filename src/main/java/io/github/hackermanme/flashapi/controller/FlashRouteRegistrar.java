@@ -215,7 +215,7 @@ public final class FlashRouteRegistrar {
 
         String mappingKey = method.name() + " " + path;
         if (isAlreadyMapped(path, method)) {
-            log.debug("FlashAPI: skipping {} — already mapped by user", mappingKey);
+            log.debug("FlashAPI: skipping {} - already mapped by user", mappingKey);
             return;
         }
 
@@ -239,7 +239,7 @@ public final class FlashRouteRegistrar {
 
         String mappingKey = method.name() + " " + path;
         if (isAlreadyMapped(path, method)) {
-            log.debug("FlashAPI: skipping {} — already mapped by user", mappingKey);
+            log.debug("FlashAPI: skipping {} - already mapped by user", mappingKey);
             return;
         }
 

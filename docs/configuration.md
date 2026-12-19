@@ -1,6 +1,6 @@
 # Configuration
 
-FlashAPI is configured via standard Spring Boot properties. You can use **either** `application.yml` **or** `application.properties` — both work identically. Use whichever your project already has.
+FlashAPI is configured via standard Spring Boot properties. You can use **either** `application.yml` **or** `application.properties` - both work identically. Use whichever your project already has.
 
 > **Important:** You do NOT need both files. If your project uses `application.properties`, configure FlashAPI there. If it uses `application.yml`, configure it there. FlashAPI reads from the same Spring `Environment` as any other Spring Boot feature.
 

@@ -76,7 +76,7 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- Spring Cache (optional — used for intelligent caching) -->
+        <!-- Spring Cache (optional - used for intelligent caching) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-cache</artifactId>
@@ -84,7 +84,7 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- Spring WebSocket (optional — used for real-time events) -->
+        <!-- Spring WebSocket (optional - used for real-time events) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-websocket</artifactId>
@@ -92,7 +92,7 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- Redis (optional — state shared by several instances) -->
+        <!-- Redis (optional - state shared by several instances) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
@@ -113,7 +113,7 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- Spring Security Core (optional — only needed if user uses @FlashSecured) -->
+        <!-- Spring Security Core (optional - only needed if user uses @FlashSecured) -->
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-core</artifactId>
@@ -121,7 +121,7 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- Token claims (optional — only for flashapi.tenant.source=jwt-claim or issuer) -->
+        <!-- Token claims (optional - only for flashapi.tenant.source=jwt-claim or issuer) -->
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-oauth2-core</artifactId>

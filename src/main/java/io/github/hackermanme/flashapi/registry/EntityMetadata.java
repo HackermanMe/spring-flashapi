@@ -6,7 +6,7 @@ import java.util.Set;
 
 /**
  * Immutable metadata for a registered entity.
- * Built once at startup. All collections are pre-computed — no allocation at request time.
+ * Built once at startup. All collections are pre-computed - no allocation at request time.
  */
 public record EntityMetadata(
         Class<?> entityClass,

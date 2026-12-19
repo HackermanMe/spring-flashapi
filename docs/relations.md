@@ -125,7 +125,7 @@ curl -X POST http://localhost:8080/api/products \
 FlashAPI detects `categoryId` in the body, resolves it to a `Category` entity reference, and sets the `category` field before persisting.
 
 **How it works:**
-- Uses `EntityManager.getReference(Category.class, 1)` — no extra SELECT query
+- Uses `EntityManager.getReference(Category.class, 1)` - no extra SELECT query
 - Creates a lazy proxy that satisfies the FK constraint
 - Works with `Long`, `Integer`, `UUID`, and `String` ID types
 
@@ -137,7 +137,7 @@ Set a relation to null:
 
 ### Pattern 1: ManyToOne Only (Recommended)
 
-The simplest pattern — just the `@ManyToOne` annotation:
+The simplest pattern - just the `@ManyToOne` annotation:
 
 ```java
 @ManyToOne

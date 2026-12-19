@@ -169,7 +169,7 @@ flashapi:
 
 You no longer need explicit FK fields for `@ManyToOne` relations. FlashAPI resolves `categoryId` in the request body automatically.
 
-**Before (v1.x) — explicit FK field required:**
+**Before (v1.x) - explicit FK field required:**
 ```java
 @Column(name = "category_id")
 private Long categoryId;
@@ -179,7 +179,7 @@ private Long categoryId;
 private Category category;
 ```
 
-**After (v2.0.0) — just the relation:**
+**After (v2.0.0) - just the relation:**
 ```java
 @ManyToOne
 private Category category;  // Send categoryId in the body, it just works
@@ -208,7 +208,7 @@ New `?fields=` query parameter for sparse fieldsets:
 GET /api/products?fields=id,name
 ```
 
-No migration needed — this is additive.
+No migration needed - this is additive.
 
 #### Lifecycle hooks
 
@@ -224,7 +224,7 @@ public class ProductHooks {
 }
 ```
 
-No migration needed — this is additive.
+No migration needed - this is additive.
 
 #### Relation filters
 
@@ -235,7 +235,7 @@ GET /api/products?category.id=5
 GET /api/products?category.name.contains=Electronics
 ```
 
-No migration needed — this is additive.
+No migration needed - this is additive.
 
 #### Feature guard
 
@@ -247,7 +247,7 @@ Record-count limits via `@FlashEntity(maxRecords = 100)`:
 public class Product { ... }
 ```
 
-No migration needed — this is additive.
+No migration needed - this is additive.
 
 #### Owner-based access control
 
@@ -276,7 +276,7 @@ private int likeCount;
 
 #### Principal resolver for ownership and user injection
 
-`ownerField` and `currentUserField` now support a `FlashPrincipalResolver` bean for custom identity extraction. Without it, FlashAPI compares `auth.getName()` with entity field values — which fails silently when `getName()` returns a username but the field expects a numeric ID.
+`ownerField` and `currentUserField` now support a `FlashPrincipalResolver` bean for custom identity extraction. Without it, FlashAPI compares `auth.getName()` with entity field values - which fails silently when `getName()` returns a username but the field expects a numeric ID.
 
 ```java
 @Component
@@ -288,7 +288,7 @@ public class MyPrincipalResolver implements FlashPrincipalResolver {
 }
 ```
 
-No migration needed — existing behavior is preserved. This is additive.
+No migration needed - existing behavior is preserved. This is additive.
 
 #### Annotation consolidation
 
@@ -309,8 +309,8 @@ The old annotations still worked, with deprecation warnings, until 5.0.
 
 Spring FlashAPI follows this deprecation lifecycle:
 
-1. **Deprecated** — The old API is marked `@Deprecated(forRemoval = true)` and still works. A compiler warning is emitted. Documentation shows the replacement.
-2. **Removed** — The old API is deleted in the next major version.
+1. **Deprecated** - The old API is marked `@Deprecated(forRemoval = true)` and still works. A compiler warning is emitted. Documentation shows the replacement.
+2. **Removed** - The old API is deleted in the next major version.
 
 Deprecations are always announced in:
 - The CHANGELOG (auto-generated)

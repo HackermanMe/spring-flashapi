@@ -176,14 +176,14 @@ curl -w "\n%{http_code}" -o export.csv "http://localhost:8080/api/products/expor
 - **Filename header:** `Content-Disposition: attachment; filename="{entity}_{timestamp}.csv"`
 - UTF-8 with BOM for proper Excel recognition
 - Standard RFC 4180 escaping (quotes around values containing commas or newlines)
-- Streamed row by row — constant memory regardless of dataset size
+- Streamed row by row - constant memory regardless of dataset size
 
 ### Excel (XLSX)
 
 - **Dependency:** `org.apache.poi:poi-ooxml` (optional, must be on classpath)
 - **Content-Type:** `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
 - **Filename header:** `Content-Disposition: attachment; filename="{entity}_{timestamp}.xlsx"`
-- Uses streaming API (`SXSSFWorkbook`) — constant memory with a 100-row window
+- Uses streaming API (`SXSSFWorkbook`) - constant memory with a 100-row window
 - Numeric and date values are typed correctly (not stored as strings)
 
 #### Maven
@@ -215,8 +215,8 @@ implementation 'org.apache.poi:poi-ooxml:5.5.1'
 - **Filename header:** `Content-Disposition: attachment; filename="{entity}_{timestamp}.pdf"`
 - The auto-generated page widens with the number of columns, so no column is cut off
 - Two modes:
-  - **Auto-generated layout** — clean table generated dynamically from entity metadata
-  - **Custom template** — your own `.jrxml` report with full JasperReports power
+  - **Auto-generated layout** - clean table generated dynamically from entity metadata
+  - **Custom template** - your own `.jrxml` report with full JasperReports power
 
 #### Maven
 
@@ -302,7 +302,7 @@ The export respects:
 - Sorting: `sort=field,direction` (one field)
 - Soft delete visibility: `deleted=true` to export the soft-deleted records
 
-Pagination parameters (`page`, `size`) are **ignored** — export always returns all matching records.
+Pagination parameters (`page`, `size`) are **ignored** - export always returns all matching records.
 
 ---
 
@@ -395,8 +395,8 @@ flashapi.export.reports-path=reports/jasper
 
 | Format | Memory model | Notes |
 |--------|--------------|-------|
-| CSV | O(1) — streamed | No practical size limit |
-| XLSX | O(1) — 100-row window via `SXSSFWorkbook` | POI streaming API handles large files |
+| CSV | O(1) - streamed | No practical size limit |
+| XLSX | O(1) - 100-row window via `SXSSFWorkbook` | POI streaming API handles large files |
 | PDF | 20 pages in memory, the others in a temporary file | Layout takes time: prefer CSV or XLSX for large datasets |
 
 - **Cursor:** Rows are read through one database cursor, 500 at a time, and forgotten once written. MySQL only does this with `useCursorFetch=true` in the JDBC URL; without it the driver loads the whole result.

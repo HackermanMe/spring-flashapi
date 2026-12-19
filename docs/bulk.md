@@ -331,7 +331,7 @@ public class ProductService implements FlashCrudOperations<Product, Long> {
     @Override
     public Product create(Map<String, Object> body) {
         // Your business logic runs for EVERY item in a bulk create
-        // Validation, enrichment, side effects — all apply per item
+        // Validation, enrichment, side effects - all apply per item
     }
     
     @Override

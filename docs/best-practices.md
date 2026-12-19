@@ -44,8 +44,8 @@ public class Invoice extends BaseEntity {
 ```
 
 **You get:**
-- ✅ JPA audit (`createdBy`, `lastModifiedBy`) — auto-filled by JPA
-- ✅ FlashAPI audit trail — separate `flash_audit_log` table
+- ✅ JPA audit (`createdBy`, `lastModifiedBy`) - auto-filled by JPA
+- ✅ FlashAPI audit trail - separate `flash_audit_log` table
 - ✅ Optimistic locking via `@Version`
 
 ---
@@ -162,7 +162,7 @@ public class Country {
 }
 ```
 
-No need for audit — data rarely changes.
+No need for audit - data rarely changes.
 
 ### Immutable entities
 
@@ -180,7 +180,7 @@ public class PaymentEvent {
 }
 ```
 
-Append-only log — no updates, so no `@Version` needed.
+Append-only log - no updates, so no `@Version` needed.
 
 ---
 
@@ -217,7 +217,7 @@ FlashAPI fully supports Oracle sequences:
 private Long id;
 ```
 
-FlashAPI reads `@Id` via reflection — works with **any** ID strategy:
+FlashAPI reads `@Id` via reflection - works with **any** ID strategy:
 - `IDENTITY` (MySQL, PostgreSQL)
 - `SEQUENCE` (Oracle, PostgreSQL)
 - `TABLE` (any database)
@@ -239,6 +239,6 @@ No configuration needed.
 
 ## Next Steps
 
-- **[Audit Trail Guide](audit.md)** — complete audit documentation
-- **[Security Guide](security.md)** — owner & role-based access
-- **[vs Spring Data REST](vs-spring-data-rest.md)** — comparison guide
+- **[Audit Trail Guide](audit.md)** - complete audit documentation
+- **[Security Guide](security.md)** - owner & role-based access
+- **[vs Spring Data REST](vs-spring-data-rest.md)** - comparison guide

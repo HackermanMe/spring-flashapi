@@ -126,7 +126,7 @@ public final class ControllerScanner {
                 }
             }
         } catch (ClassNotFoundException ignored) {
-            // swagger-annotations not on classpath — that's fine
+            // swagger-annotations not on classpath - that's fine
         } catch (Exception ignored) {
         }
         return null;

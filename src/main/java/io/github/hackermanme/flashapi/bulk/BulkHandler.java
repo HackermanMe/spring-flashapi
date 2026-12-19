@@ -48,7 +48,7 @@ public final class BulkHandler {
             }
         }
 
-        log.info("FlashAPI: bulk create {} — {}/{} succeeded",
+        log.info("FlashAPI: bulk create {} - {}/{} succeeded",
                 meta.entityName(), results.stream().filter(r -> r.error() == null).count(), items.size());
         recordBulk(meta.entityName());
         return BulkResponse.from(results);
@@ -84,7 +84,7 @@ public final class BulkHandler {
             }
         }
 
-        log.info("FlashAPI: bulk update {} — {}/{} succeeded",
+        log.info("FlashAPI: bulk update {} - {}/{} succeeded",
                 meta.entityName(), results.stream().filter(r -> r.error() == null).count(), items.size());
         recordBulk(meta.entityName());
         return BulkResponse.from(results);
@@ -109,7 +109,7 @@ public final class BulkHandler {
             }
         }
 
-        log.info("FlashAPI: bulk delete {} — {}/{} succeeded",
+        log.info("FlashAPI: bulk delete {} - {}/{} succeeded",
                 meta.entityName(), results.stream().filter(r -> r.error() == null).count(), ids.size());
         recordBulk(meta.entityName());
         return BulkResponse.from(results);

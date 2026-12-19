@@ -1,6 +1,6 @@
 # Dashboard
 
-FlashAPI includes a built-in monitoring dashboard that provides real-time visibility into your API operations. No external tools required — just enable it and open the URL.
+FlashAPI includes a built-in monitoring dashboard that provides real-time visibility into your API operations. No external tools required - just enable it and open the URL.
 
 ---
 
@@ -67,7 +67,7 @@ Dashboard requires the configured role. By default, only users with `ROLE_ADMIN`
 flashapi.dashboard.role=SUPER_ADMIN
 ```
 
-The check looks for either `ROLE_ADMIN` or `ADMIN` in the user's authorities — both conventions work.
+The check looks for either `ROLE_ADMIN` or `ADMIN` in the user's authorities - both conventions work.
 
 If a non-authorized user tries to access the dashboard:
 - HTML page → `403 Access Denied`
@@ -167,10 +167,10 @@ If a non-authorized user tries to access the dashboard:
 
 The built-in HTML dashboard shows:
 
-- **Server status** — uptime, auto-refresh indicator
-- **Summary cards** — total operations, entities registered, webhook stats, reads/searches
-- **Entities table** — each entity with operation count and feature badges (soft-delete, webhook, audit, rate-limit, multi-tenant)
-- **Recent activity feed** — live stream of operations with color-coded operation types
+- **Server status** - uptime, auto-refresh indicator
+- **Summary cards** - total operations, entities registered, webhook stats, reads/searches
+- **Entities table** - each entity with operation count and feature badges (soft-delete, webhook, audit, rate-limit, multi-tenant)
+- **Recent activity feed** - live stream of operations with color-coded operation types
 
 The UI auto-refreshes every 5 seconds. No manual reload needed.
 
@@ -194,8 +194,8 @@ When you set `webhook = true` on a new entity and restart, the dashboard picks i
 ## Performance Impact
 
 Minimal. The metrics collector uses:
-- `ConcurrentHashMap` with `AtomicLong` counters — no locks, no contention
-- `ConcurrentLinkedDeque` for recent events — bounded to 100 entries
+- `ConcurrentHashMap` with `AtomicLong` counters - no locks, no contention
+- `ConcurrentLinkedDeque` for recent events - bounded to 100 entries
 - Metrics are computed lazily only when the dashboard is accessed
 
 The collector adds ~1 nanosecond overhead per operation (an atomic increment). It does not affect API response times.
@@ -225,7 +225,7 @@ flashapi:
     enabled: false
 ```
 
-Or keep it enabled but secured — the role-based access ensures only admins see it.
+Or keep it enabled but secured - the role-based access ensures only admins see it.
 
 ---
 

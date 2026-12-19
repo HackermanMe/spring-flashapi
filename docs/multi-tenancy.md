@@ -8,7 +8,7 @@ Imagine a SaaS school management app. Three schools share the same application a
 - School Beta (`beta`)
 - School Gamma (`gamma`)
 
-All schools have students in the same `students` table. When School Alpha calls `GET /api/students`, it must see **only its own students** — never Beta's or Gamma's.
+All schools have students in the same `students` table. When School Alpha calls `GET /api/students`, it must see **only its own students** - never Beta's or Gamma's.
 
 Without `tenantField`, you'd have to manually:
 1. Add `WHERE schoolId = 'alpha'` to every query
@@ -56,7 +56,7 @@ curl -X POST http://localhost:8080/api/students \
   -H "X-Tenant-Id: alpha" \
   -d '{"name": "Alice", "grade": "3rd"}'
 
-# School Beta tries to list students — sees nothing from Alpha
+# School Beta tries to list students: sees nothing from Alpha
 curl http://localhost:8080/api/students \
   -H "X-Tenant-Id: beta"
 # → {"data": [], "meta": {"totalElements": 0, ...}}
@@ -68,8 +68,8 @@ That's it. One annotation, and FlashAPI guarantees:
 |--------|-------------------|
 | `GET /api/students` | Returns **only** students where `schoolId` matches the header |
 | `POST /api/students` | Forces `schoolId` to the header value (ignores any value in the body) |
-| `GET /api/students/{id}` from another school | Returns **404** (not 403 — doesn't even reveal the student exists) |
-| `PUT` or `DELETE` from another school | Returns **404** — impossible to modify another school's data |
+| `GET /api/students/{id}` from another school | Returns **404** (not 403 - doesn't even reveal the student exists) |
+| `PUT` or `DELETE` from another school | Returns **404** - impossible to modify another school's data |
 | Request without the tenant header | Returns **400** "Tenant context required" |
 
 ---
@@ -89,7 +89,7 @@ The field must:
 - Be of type `String`
 - Be included in `creatableFields` (not `@FlashReadOnly` or `@FlashHidden`)
 
-FlashAPI validates this at startup — fails fast if the field is missing.
+FlashAPI validates this at startup - fails fast if the field is missing.
 
 ---
 
@@ -111,13 +111,13 @@ flashapi.tenant.header-name=X-Tenant-Id
 
 ---
 
-## Tenant Resolution — Where Does the Tenant Come From?
+## Tenant Resolution: Where Does the Tenant Come From?
 
 In production, no one types `X-Tenant-Id` manually. Your frontend or auth system sends it. FlashAPI supports multiple strategies:
 
 ### Default: HTTP header
 
-The simplest approach — your frontend includes the tenant in every request:
+The simplest approach - your frontend includes the tenant in every request:
 
 ```yaml
 flashapi:
@@ -169,7 +169,7 @@ public class SubdomainTenantResolver implements TenantResolver {
 
 Let's say School Alpha creates a student "Alice", and School Beta tries to access her:
 
-### CREATE — tenant is forced, never trusted from the body
+### CREATE: tenant is forced, never trusted from the body
 
 ```bash
 # School Alpha creates a student
@@ -184,7 +184,7 @@ curl -X POST http://localhost:8080/api/students \
 
 This prevents malicious clients from injecting data into another tenant's space.
 
-### LIST — automatic filtering, no manual WHERE clause
+### LIST: automatic filtering, no manual WHERE clause
 
 ```bash
 # School Alpha sees only its students
@@ -201,7 +201,7 @@ Under the hood, FlashAPI adds:
 SELECT * FROM students WHERE school_id = 'alpha' AND ...
 ```
 
-### GET / UPDATE / DELETE — cross-tenant access returns 404
+### GET / UPDATE / DELETE: cross-tenant access returns 404
 
 ```bash
 # Alice (id=1) belongs to Alpha. Beta tries to access her:
@@ -209,7 +209,7 @@ curl http://localhost:8080/api/students/1 -H "X-Tenant-Id: beta"
 # → 404 Not Found
 ```
 
-**Why 404 and not 403?** If FlashAPI returned 403 ("access denied"), it would confirm that student #1 exists — leaking information to Beta. Returning 404 reveals nothing about other tenants' data.
+**Why 404 and not 403?** If FlashAPI returned 403 ("access denied"), it would confirm that student #1 exists - leaking information to Beta. Returning 404 reveals nothing about other tenants' data.
 
 ### Export / Bulk
 
@@ -232,7 +232,7 @@ HTTP 400 Bad Request
 {"status": 400, "code": "TENANT_REQUIRED", "detail": "Tenant context required"}
 ```
 
-Non-multi-tenant entities are unaffected — they don't require the header.
+Non-multi-tenant entities are unaffected - they don't require the header.
 
 ---
 
@@ -263,7 +263,7 @@ Soft-deleted items are hidden per tenant. Restore only works for the owning tena
 
 ### With Audit
 
-Audit entries are NOT tenant-filtered — they record the global history. If you need tenant-scoped audit, use the `tenantId` in the entity to filter the history endpoint results via a custom service.
+Audit entries are NOT tenant-filtered - they record the global history. If you need tenant-scoped audit, use the `tenantId` in the entity to filter the history endpoint results via a custom service.
 
 ---
 
@@ -310,7 +310,7 @@ public class JwtTenantResolver implements TenantResolver {
 
 ### Per-user data isolation
 
-Tenant doesn't have to mean "organization" — it can be a user:
+Tenant doesn't have to mean "organization" - it can be a user:
 
 ```java
 @Entity
@@ -340,7 +340,7 @@ No. The tenant field is visible in responses by default. If you want to hide it,
 private String tenantId;
 ```
 
-But note: if you hide it AND the field is the tenant field, FlashAPI still sets it on create and filters by it — the annotation only affects serialization.
+But note: if you hide it AND the field is the tenant field, FlashAPI still sets it on create and filters by it - the annotation only affects serialization.
 
 **Q: Can I have multiple tenant fields?**
 
@@ -348,11 +348,11 @@ No. One `tenantField` per entity. For composite tenant keys, use a single concat
 
 **Q: What if I want some entities tenant-scoped and others shared?**
 
-Only annotate the entities that need isolation. Entities without `tenantField` are global — accessible regardless of the tenant header.
+Only annotate the entities that need isolation. Entities without `tenantField` are global - accessible regardless of the tenant header.
 
 **Q: Does multi-tenancy work with custom services (Level 2)?**
 
-The `TenantContext` ThreadLocal is set before your custom service is called. You can read `TenantContext.get()` in your service. However, FlashAPI does NOT automatically filter your custom queries — that's your responsibility at Level 2.
+The `TenantContext` ThreadLocal is set before your custom service is called. You can read `TenantContext.get()` in your service. However, FlashAPI does NOT automatically filter your custom queries - that's your responsibility at Level 2.
 
 **Q: Performance impact?**
 
@@ -364,11 +364,11 @@ CREATE INDEX idx_document_tenant ON document(tenant_id);
 
 **Q: Can a super-admin see all tenants' data?**
 
-Not through FlashAPI's generated endpoints. The tenant context is always enforced. For admin dashboards, create a custom controller (Level 3) that bypasses FlashAPI, or implement a `TenantResolver` that returns `null` for admin users (which skips tenant filtering for non-multi-tenant entities but returns 400 for multi-tenant ones — so you'd need a separate approach).
+Not through FlashAPI's generated endpoints. The tenant context is always enforced. For admin dashboards, create a custom controller (Level 3) that bypasses FlashAPI, or implement a `TenantResolver` that returns `null` for admin users (which skips tenant filtering for non-multi-tenant entities but returns 400 for multi-tenant ones - so you'd need a separate approach).
 
 **Q: What about database-level multi-tenancy (separate schemas)?**
 
-`tenantField` is row-level isolation (discriminator column). For schema-level or database-level isolation, use Spring's `AbstractRoutingDataSource` and exclude FlashAPI from tenant handling — let the datasource routing handle it.
+`tenantField` is row-level isolation (discriminator column). For schema-level or database-level isolation, use Spring's `AbstractRoutingDataSource` and exclude FlashAPI from tenant handling - let the datasource routing handle it.
 
 ## Data scope inside a tenant
 

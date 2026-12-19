@@ -196,7 +196,7 @@ Any generator that accepts OpenAPI 3.0.x input works: `typescript-fetch`, `pytho
 
 ## Custom Controllers (Auth, etc.)
 
-FlashAPI **automatically detects and documents** all `@RestController` classes in the same Swagger UI. No extra dependency needed — no springdoc, no swagger-core, nothing to add to your pom.xml.
+FlashAPI **automatically detects and documents** all `@RestController` classes in the same Swagger UI. No extra dependency needed - no springdoc, no swagger-core, nothing to add to your pom.xml.
 
 ### How it works
 
@@ -222,8 +222,8 @@ public class AuthController {
 ```
 
 This produces in `/api/docs`:
-- `POST /api/auth/register` — tag "Auth", request body schema from `RegisterRequest`, response schema from `AuthResponse`
-- `POST /api/auth/login` — tag "Auth", request body schema from `LoginRequest`, response schema from `AuthResponse`
+- `POST /api/auth/register` - tag "Auth", request body schema from `RegisterRequest`, response schema from `AuthResponse`
+- `POST /api/auth/login` - tag "Auth", request body schema from `LoginRequest`, response schema from `AuthResponse`
 
 No annotations from `io.swagger.v3` needed. Just standard Spring annotations.
 

@@ -1,4 +1,4 @@
-# Cookbook — Integration Recipes
+# Cookbook: Integration Recipes
 
 Real-world solutions for integrating FlashAPI into production applications. Each recipe is self-contained and copy-pasteable.
 
@@ -6,7 +6,7 @@ Real-world solutions for integrating FlashAPI into production applications. Each
 
 ## CORS Configuration
 
-FlashAPI endpoints are registered via Spring MVC's `RequestMappingHandlerMapping` — standard Spring CORS configuration applies.
+FlashAPI endpoints are registered via Spring MVC's `RequestMappingHandlerMapping` - standard Spring CORS configuration applies.
 
 ### Allow all origins (development only)
 
@@ -566,7 +566,7 @@ FlashAPI checks for route conflicts at startup. If you already have a `@RestCont
 
 ### What about existing configuration?
 
-FlashAPI reads from the same `application.properties` / `application.yml`. It doesn't require any property to exist — all have sensible defaults.
+FlashAPI reads from the same `application.properties` / `application.yml`. It doesn't require any property to exist - all have sensible defaults.
 
 ### Gradual adoption
 

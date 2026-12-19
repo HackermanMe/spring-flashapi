@@ -148,9 +148,9 @@ public class Product { ... }
 
 **Spring Data REST advantages FlashAPI doesn't have:**
 
-1. **HATEOAS/HAL** — FlashAPI uses simpler JSON format
-2. **Query methods** — `findByNameContaining` vs `?name.contains=`
-3. **Projections** — FlashAPI has `?fields=` instead
+1. **HATEOAS/HAL** - FlashAPI uses simpler JSON format
+2. **Query methods** - `findByNameContaining` vs `?name.contains=`
+3. **Projections** - FlashAPI has `?fields=` instead
 
 **Bottom line:** If you need strict HATEOAS, use Spring Data REST. Otherwise, FlashAPI is simpler.
 
@@ -160,7 +160,7 @@ public class Product { ... }
 
 **"Can I use both in the same project?"**
 
-Not recommended — two different response formats confuse API consumers.
+Not recommended - two different response formats confuse API consumers.
 
 Better: Spring Data REST for prototype → FlashAPI for production.
 
@@ -189,7 +189,7 @@ FlashAPI detects and delegates automatically.
 
 ## Next Steps
 
-- **[Quick Start](getting-started.md)** — install in 5 minutes
-- **[Best Practices](best-practices.md)** — recommended patterns
-- **[Security Guide](security.md)** — owner & role-based access
-- **[Multi-Tenancy Guide](multi-tenancy.md)** — data isolation
+- **[Quick Start](getting-started.md)** - install in 5 minutes
+- **[Best Practices](best-practices.md)** - recommended patterns
+- **[Security Guide](security.md)** - owner & role-based access
+- **[Multi-Tenancy Guide](multi-tenancy.md)** - data isolation

@@ -1,6 +1,6 @@
 # Intelligent Cache
 
-FlashAPI provides transparent response caching for GET endpoints using Spring's cache abstraction. Zero custom code — enable it per entity and FlashAPI handles cache reads, writes, and invalidation automatically.
+FlashAPI provides transparent response caching for GET endpoints using Spring's cache abstraction. Zero custom code - enable it per entity and FlashAPI handles cache reads, writes, and invalidation automatically.
 
 ## Quick Start
 
@@ -66,7 +66,7 @@ That's it. GET responses are now cached. Writes invalidate the cache automatical
 | `GET /api/products` | `list:{page}:{size}:{sort}:{filters}` | Yes |
 | `GET /api/products?search=phone` | `list:0:20:null:{search=phone}` | Yes |
 | `GET /api/products/42` | `id:42` | Yes |
-| `GET /api/products?expand=category` | — | **No** (expanded responses are dynamic) |
+| `GET /api/products?expand=category` | - | **No** (expanded responses are dynamic) |
 
 ### What invalidates the cache
 
@@ -79,7 +79,7 @@ That's it. GET responses are now cached. Writes invalidate the cache automatical
 | `PUT /api/products/bulk` | Full cache eviction for the entity |
 | `DELETE /api/products/bulk` | Full cache eviction for the entity |
 
-Full eviction guarantees consistency — no stale data. For high-write workloads where caching adds no value, leave `cache = false`.
+Full eviction guarantees consistency - no stale data. For high-write workloads where caching adds no value, leave `cache = false`.
 
 ### Cache names
 
@@ -107,7 +107,7 @@ This lets you configure per-entity TTL, eviction policies, and size limits in yo
 // Cache enabled, 1-hour TTL (rarely updated data)
 @FlashEntity(cache = true, cacheTtl = 3600)
 
-// No cache (default — high-write entity)
+// No cache (default - high-write entity)
 @FlashEntity
 ```
 
@@ -117,7 +117,7 @@ This lets you configure per-entity TTL, eviction policies, and size limits in yo
 
 FlashAPI works with any Spring Cache implementation. You choose the backend.
 
-### Simple (in-memory — for development)
+### Simple (in-memory: for development)
 
 **application.yml:**
 
@@ -216,7 +216,7 @@ Redis shares cache across all instances of your application. Cache invalidation 
 
 ## Without a CacheManager
 
-If no `CacheManager` bean exists in the context (no cache starter, no `@EnableCaching`), FlashAPI operates in **no-op mode** — caching is silently disabled, no errors. This means:
+If no `CacheManager` bean exists in the context (no cache starter, no `@EnableCaching`), FlashAPI operates in **no-op mode** - caching is silently disabled, no errors. This means:
 
 - You can set `cache = true` on entities even before adding a cache provider
 - Adding a cache provider later activates caching with zero code change
@@ -228,10 +228,10 @@ If no `CacheManager` bean exists in the context (no cache starter, no `@EnableCa
 
 | Scenario | Recommendation |
 |----------|---------------|
-| Entity is written more often than read | Leave `cache = false` — eviction on every write defeats the purpose |
+| Entity is written more often than read | Leave `cache = false` - eviction on every write defeats the purpose |
 | Data must always reflect real-time state (stock levels, live prices) | Leave `cache = false` |
-| Entity has very few records (< 100) | Optional — the DB query is already fast |
-| Entity has many records, queried frequently with same params | **Use cache** — biggest win |
+| Entity has very few records (< 100) | Optional - the DB query is already fast |
+| Entity has many records, queried frequently with same params | **Use cache** - biggest win |
 | Entity data changes rarely (config, categories, reference data) | **Use cache** with high TTL |
 
 ---

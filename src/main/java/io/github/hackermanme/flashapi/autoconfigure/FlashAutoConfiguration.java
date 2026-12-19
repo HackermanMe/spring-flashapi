@@ -572,14 +572,14 @@ public class FlashAutoConfiguration {
         PermissionResolver permissions = context.getBeanProvider(PermissionResolver.class).getIfAvailable();
         if (permissions != null) {
             securityEvaluator.setPermissionResolver(permissions, properties.getPermissions().getCacheSeconds());
-            log.info("FlashAPI: custom PermissionResolver detected — role checks will use it");
+            log.info("FlashAPI: custom PermissionResolver detected - role checks will use it");
         }
 
         FlashPrincipalResolver resolver = context.getBeanProvider(FlashPrincipalResolver.class).getIfAvailable();
 
         if (resolver != null) {
             securityEvaluator.setPrincipalResolver(resolver);
-            log.info("FlashAPI: custom FlashPrincipalResolver detected — ownership checks will use it");
+            log.info("FlashAPI: custom FlashPrincipalResolver detected - ownership checks will use it");
         } else {
             boolean anyOwnerField = entities.stream().anyMatch(EntityMetadata::hasOwnerField);
             if (anyOwnerField) {

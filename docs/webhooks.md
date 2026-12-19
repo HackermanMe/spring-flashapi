@@ -174,7 +174,7 @@ Webhooks fire **after** the database transaction commits, in a separate virtual 
 
 ### At-least-once
 
-FlashAPI retries on failure with exponential backoff. A successful delivery (HTTP 2xx) stops retries. This means receivers may get duplicate events — design your handlers to be idempotent.
+FlashAPI retries on failure with exponential backoff. A successful delivery (HTTP 2xx) stops retries. This means receivers may get duplicate events - design your handlers to be idempotent.
 
 ### Retry schedule (default: 3 retries)
 
@@ -277,7 +277,7 @@ No event is sent when the transaction rolls back. A soft delete fires a `DELETE`
 
 ### With @FlashSecured
 
-Webhooks fire regardless of who triggered the operation — they're a server-side concern. Authorization only affects whether the request reaches the business logic.
+Webhooks fire regardless of who triggered the operation - they're a server-side concern. Authorization only affects whether the request reaches the business logic.
 
 ---
 
@@ -293,7 +293,7 @@ Not via properties. All entities share the same URL list. Use the `X-FlashAPI-En
 
 **Q: Are webhooks transactional?**
 
-No. Webhooks fire after the transaction commits. If the transaction rolls back, no webhook is sent. However, if the webhook delivery fails, the database change is NOT rolled back — webhooks are fire-and-forget.
+No. Webhooks fire after the transaction commits. If the transaction rolls back, no webhook is sent. However, if the webhook delivery fails, the database change is NOT rolled back - webhooks are fire-and-forget.
 
 **Q: Can I verify webhook authenticity?**
 

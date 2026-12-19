@@ -1,6 +1,6 @@
 # Progressive Disclosure
 
-FlashAPI follows a "progressive disclosure" philosophy: it provides everything out of the box, and recedes as you define your own classes. You never fight the framework — you simply take over what you need.
+FlashAPI follows a "progressive disclosure" philosophy: it provides everything out of the box, and recedes as you define your own classes. You never fight the framework - you simply take over what you need.
 
 ## The Three Levels
 
@@ -179,8 +179,8 @@ public class ProductController {
 FlashAPI logs:
 
 ```
-FlashAPI: skipping GET /api/products — already mapped by user
-FlashAPI: skipping POST /api/products — already mapped by user
+FlashAPI: skipping GET /api/products - already mapped by user
+FlashAPI: skipping POST /api/products - already mapped by user
 ```
 
 **What FlashAPI handles:** nothing on these routes: no tenant, permission, rate limit or audit. The routes you did not write, such as `PUT /api/products/{id}`, are still generated: use `only` or `exclude` to remove them.
