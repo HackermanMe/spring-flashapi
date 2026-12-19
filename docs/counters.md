@@ -25,7 +25,7 @@ public class PostLike {
     private Long id;
 
     @ManyToOne
-    private Post post;   // Must be @ManyToOne — referenced by @FlashCounter(relation)
+    private Post post;   // Must be @ManyToOne - referenced by @FlashCounter(relation)
 
     private String userId;
 }
@@ -41,7 +41,7 @@ When a `PostLike` is deleted → `Post.likeCount` decrements by 1.
 1. **At startup**: FlashAPI scans for `@FlashCounter` fields, validates that the `source` entity and `relation` field exist, and builds a global counter registry.
 2. **On CREATE**: after persisting the source entity, FlashAPI executes an atomic JPQL `UPDATE ... SET counter = counter + 1 WHERE id = ?`.
 3. **On DELETE**: same but with `counter - 1`.
-4. **Atomicity**: the counter update is a single SQL statement — no read-modify-write race condition. Safe under concurrent writes.
+4. **Atomicity**: the counter update is a single SQL statement - no read-modify-write race condition. Safe under concurrent writes.
 
 ---
 
@@ -133,7 +133,7 @@ Yes. Soft-deleting a source entity decrements the counter.
 
 **Q: Can I set the counter field manually?**
 
-No. `@FlashCounter` fields are automatically read-only — the value is stripped from CREATE and UPDATE request bodies.
+No. `@FlashCounter` fields are automatically read-only - the value is stripped from CREATE and UPDATE request bodies.
 
 **Q: What about bulk operations?**
 

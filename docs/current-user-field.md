@@ -24,7 +24,7 @@ POST /api/posts
 {"title": "My post"}
 ```
 
-FlashAPI automatically sets `authorId` to the authenticated user's `principal.getName()`. If the client includes `authorId` in the body, it is **silently stripped** — the server always wins.
+FlashAPI automatically sets `authorId` to the authenticated user's `principal.getName()`. If the client includes `authorId` in the body, it is **silently stripped** - the server always wins.
 
 ---
 
@@ -99,7 +99,7 @@ public class Post {
 
 - **CREATE**: `author` is auto-set from the authenticated user
 - **UPDATE/DELETE**: only the owner (or ADMIN) can modify the post
-- The client never sees or touches the `author` field — fully server-controlled
+- The client never sees or touches the `author` field - fully server-controlled
 
 This pattern gives you secure, declarative resource ownership with zero boilerplate.
 
@@ -121,7 +121,7 @@ public class MyPrincipalResolver implements FlashPrincipalResolver {
 }
 ```
 
-This resolver is shared with `ownerField` in `@FlashSecured`. See [Security — Principal Resolution](security.md#principal-resolution) for details.
+This resolver is shared with `ownerField` in `@FlashSecured`. See [Security - Principal Resolution](security.md#principal-resolution) for details.
 
 ---
 

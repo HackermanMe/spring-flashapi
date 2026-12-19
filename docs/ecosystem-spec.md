@@ -33,7 +33,7 @@
 └─────────────────────────────────────────────────────────────┘
 ```
 
-Le SDK client ne parle ni Java ni Python — il parle HTTP. Tant que le backend respecte cette spec (mêmes URLs, mêmes formats JSON, mêmes headers), le client fonctionne.
+Le SDK client ne parle ni Java ni Python - il parle HTTP. Tant que le backend respecte cette spec (mêmes URLs, mêmes formats JSON, mêmes headers), le client fonctionne.
 
 ---
 
@@ -117,11 +117,11 @@ Le SDK client ne parle ni Java ni Python — il parle HTTP. Tant que le backend 
 |-------|------|---------|-------------|
 | `page` | int | `0` | Numéro de page (0-indexed) |
 | `size` | int | `20` | Éléments par page |
-| `sort` | string | — | Champ de tri (ex: `nom,asc` ou `createdAt,desc`) |
-| `search` | string | — | Recherche full-text sur tous les champs String |
+| `sort` | string | - | Champ de tri (ex: `nom,asc` ou `createdAt,desc`) |
+| `search` | string | - | Recherche full-text sur tous les champs String |
 | `deleted` | boolean | `false` | `true` = afficher uniquement les soft-deleted |
-| `{field}` | any | — | Filtre par valeur exacte du champ (alias de `{field}.eq`) |
-| `{field}.{op}` | any | — | Filtre avec opérateur (voir ci-dessous) |
+| `{field}` | any | - | Filtre par valeur exacte du champ (alias de `{field}.eq`) |
+| `{field}.{op}` | any | - | Filtre avec opérateur (voir ci-dessous) |
 
 ### Filter Operators
 
@@ -176,7 +176,7 @@ Si aucun opérateur n'est spécifié, `eq` est utilisé par défaut.
 
 ### Connection endpoint
 - URL: `/api/ws` (raw WebSocket, pas de lib tierce requise côté client)
-- Le client se connecte avec `new WebSocket("ws://host/api/ws")` — fonctionne en natif dans tout navigateur et runtime JS/TS.
+- Le client se connecte avec `new WebSocket("ws://host/api/ws")` - fonctionne en natif dans tout navigateur et runtime JS/TS.
 
 ### Subscribe/Unsubscribe (client → serveur)
 

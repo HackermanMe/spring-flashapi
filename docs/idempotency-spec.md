@@ -1,4 +1,4 @@
-# Idempotency Keys — Spécification Technique
+# Idempotency Keys: Spécification Technique
 
 ## Vue d'ensemble
 
@@ -62,14 +62,14 @@ CREATE TABLE flash_idempotency_keys (
 ```
 
 **Colonnes :**
-- `idempotency_key` — UUID ou string fourni par le client
-- `request_path` — `/api/invoices` (pour validation)
-- `request_method` — `POST`, `PUT`, `DELETE`
-- `request_body` — JSON de la requête (pour détection de conflits)
-- `response_status` — `201`, `200`, `204`, etc.
-- `response_body` — JSON de la réponse
-- `response_headers` — Headers de la réponse (JSON map)
-- `expires_at` — TTL pour nettoyage automatique
+- `idempotency_key` - UUID ou string fourni par le client
+- `request_path` - `/api/invoices` (pour validation)
+- `request_method` - `POST`, `PUT`, `DELETE`
+- `request_body` - JSON de la requête (pour détection de conflits)
+- `response_status` - `201`, `200`, `204`, etc.
+- `response_body` - JSON de la réponse
+- `response_headers` - Headers de la réponse (JSON map)
+- `expires_at` - TTL pour nettoyage automatique
 
 **Contraintes :**
 - `idempotency_key` UNIQUE (empêche les doublons)
@@ -153,7 +153,7 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
 }
 ```
 
-### AfterCompletion — Sauvegarder la réponse
+### AfterCompletion: Sauvegarder la réponse
 
 ```java
 @Override

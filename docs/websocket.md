@@ -1,6 +1,6 @@
 # WebSocket Real-Time Events
 
-FlashAPI includes built-in WebSocket support for broadcasting CRUD events to connected clients in real time. No STOMP, no SockJS, no extra library — just raw WebSocket with JSON messages.
+FlashAPI includes built-in WebSocket support for broadcasting CRUD events to connected clients in real time. No STOMP, no SockJS, no extra library - just raw WebSocket with JSON messages.
 
 ## Quick Start
 
@@ -113,7 +113,7 @@ flashapi:
 - No events are pushed until the client subscribes to at least one topic
 - Disconnection automatically cleans up all subscriptions for that client
 - Messages are sent to all subscribers of the matching topic(s)
-- Best-effort delivery — no queue, no persistence, no ordering guarantee
+- Best-effort delivery - no queue, no persistence, no ordering guarantee
 - A client subscribed to `/topic/entities` receives ALL events (superset of entity-specific topics)
 - Events include the serialized entity data (visible fields only, respects `@FlashHidden`)
 
@@ -166,7 +166,7 @@ See [scaling.md](scaling.md) for the dependency, the behavior when Redis is down
                         (interface)
 ```
 
-The `GenericCrudService` only depends on `FlashEventBroadcaster` (a simple interface in the core package). The WebSocket handler implements this interface. When `spring-boot-starter-websocket` is not on the classpath, no WebSocket beans are created and `GenericCrudService` operates without broadcasting — zero overhead.
+The `GenericCrudService` only depends on `FlashEventBroadcaster` (a simple interface in the core package). The WebSocket handler implements this interface. When `spring-boot-starter-websocket` is not on the classpath, no WebSocket beans are created and `GenericCrudService` operates without broadcasting - zero overhead.
 
 ## Custom Event Broadcasting
 

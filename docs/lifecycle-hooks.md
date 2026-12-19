@@ -73,7 +73,7 @@ Hooks execute within the **same transaction** as the CRUD operation:
 
 - **Before hooks** → run → **persist/merge/remove** → **flush** → **After hooks** → **commit**
 - If a hook throws an exception, the entire transaction rolls back.
-- After hooks can still modify entities — changes are committed with the transaction.
+- After hooks can still modify entities - changes are committed with the transaction.
 
 ## Use Cases
 
@@ -155,7 +155,7 @@ public void archiveRelatedData(Object entity, HttpServletRequest request) {
 ## Security
 
 - **Request access**: Hooks receive the `HttpServletRequest` for authentication/authorization checks.
-- **Same transaction**: Hooks cannot commit partial changes — all-or-nothing.
+- **Same transaction**: Hooks cannot commit partial changes - all-or-nothing.
 - **Exception = rollback**: Any thrown exception aborts the entire operation.
 
 ## Error Handling
@@ -356,6 +356,6 @@ public void log(Object entity, HttpServletRequest request) {
 
 ## See Also
 
-- [Webhooks](../README.md#webhooks) — HTTP callbacks for external systems
-- [Audit Logging](../README.md#audit-logging) — Built-in change tracking
-- [Multi-Tenancy](../README.md#multi-tenancy) — Request-scoped tenant isolation
+- [Webhooks](../README.md#webhooks) - HTTP callbacks for external systems
+- [Audit Logging](../README.md#audit-logging) - Built-in change tracking
+- [Multi-Tenancy](../README.md#multi-tenancy) - Request-scoped tenant isolation

@@ -138,5 +138,5 @@ public class Product extends BaseEntity {
 
 ## Références
 
-- **[Best Practices](best-practices.md)** — BaseEntity
-- **[Configuration](configuration.md)** — Settings
+- **[Best Practices](best-practices.md)** - BaseEntity
+- **[Configuration](configuration.md)** - Settings

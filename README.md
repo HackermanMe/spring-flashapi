@@ -19,16 +19,16 @@
 ## Stop re-implementing the same features on every project
 
 Every production REST API needs:
-- ✅ **Multi-tenancy** — automatic data isolation per customer
-- ✅ **Complete audit trail** — who changed what, when, with full history
-- ✅ **Idempotency keys** — prevent duplicate requests (double-click, network retry)
-- ✅ **Export to Excel/PDF** — business users demand it
-- ✅ **Real-time updates** — WebSocket events on data changes
-- ✅ **Owner-based security** — users can only modify their own resources
-- ✅ **Rate limiting** — protect your API from abuse
-- ✅ **Soft delete** — never lose data, always recoverable
+- ✅ **Multi-tenancy** - automatic data isolation per customer
+- ✅ **Complete audit trail** - who changed what, when, with full history
+- ✅ **Idempotency keys** - prevent duplicate requests (double-click, network retry)
+- ✅ **Export to Excel/PDF** - business users demand it
+- ✅ **Real-time updates** - WebSocket events on data changes
+- ✅ **Owner-based security** - users can only modify their own resources
+- ✅ **Rate limiting** - protect your API from abuse
+- ✅ **Soft delete** - never lose data, always recoverable
 
-**FlashAPI gives you all of this out of the box** — no custom code, just annotations.
+**FlashAPI gives you all of this out of the box** - no custom code, just annotations.
 
 ---
 
@@ -159,36 +159,36 @@ Just your domain model with production-grade features built-in.
 
 Get a complete production-ready API instantly:
 
-- **Zero boilerplate** — annotate your entity, get a full CRUD API
-- **Progressive disclosure** — FlashAPI recedes as you define your own services or controllers
-- **Dynamic filtering** — `?price.gte=100&name.contains=phone` with 11 operators
-- **Relation filters** — filter by joined entities (e.g., `?category.id=1`)
-- **Full-text search** — `?search=laptop` across all String fields
-- **Pagination & sorting** — `?page=0&size=20&sort=name,asc`
-- **Export** — CSV, Excel, and PDF with one query param (`?format=csv`)
-- **Bulk operations** — batch create, update, delete with per-item error reporting
-- **Relations & expand** — automatic FK resolution from `categoryId` in body, `?expand=category,tags` to include related entities
-- **Field selection** — `?fields=id,name` for sparse fieldsets (reduce payload size)
-- **Typed errors** — production-ready error responses with proper HTTP status codes
-- **Intelligent caching** — transparent response caching with auto-invalidation on writes
-- **Rate limiting** — per-IP token bucket, configurable per entity
-- **WebSocket real-time** — live CRUD events via raw WebSocket at `/api/ws`
-- **OpenAPI documentation** — auto-generated spec + Swagger UI at `/api/docs` (includes custom controllers)
-- **Soft delete** — timestamp-based with restore endpoint
-- **Audit trail** — who changed what, when, with field-level diffs
-- **Field visibility** — `@FlashReadOnly`, `@FlashWriteOnly`, `@FlashHidden`, `@FlashExportExclude`
-- **Lookup field** — use UUID or any unique field in URLs instead of exposing auto-increment IDs
-- **Custom services** — implement `FlashCrudOperations<T, ID>` to add business logic
-- **Authorization** — `@FlashSecured` for role-based and owner-based endpoint access control
-- **Auto-inject user** — `currentUserField` auto-sets the authenticated user on CREATE, stripped from body
-- **Principal resolver** — `FlashPrincipalResolver` for custom identity extraction (works with `ownerField` and `currentUserField`)
-- **Declarative counters** — `@FlashCounter` for auto-maintained denormalized counts (likes, comments)
-- **Feature guard** — `maxRecords` for record-count limits with dynamic `PlanLimitResolver`
-- **Multi-tenancy** — `tenantField` for automatic data isolation per tenant
-- **Webhooks** — `webhook` for real-time event notifications to external systems
-- **Lifecycle hooks** — `@FlashBeforeCreate`, `@FlashAfterUpdate`, etc. for injecting business logic at CRUD events
-- **Spring Security aware** — audit resolves current user automatically
-- **Type-safe IDs** — supports Long, Integer, UUID, String
+- **Zero boilerplate** - annotate your entity, get a full CRUD API
+- **Progressive disclosure** - FlashAPI recedes as you define your own services or controllers
+- **Dynamic filtering** - `?price.gte=100&name.contains=phone` with 11 operators
+- **Relation filters** - filter by joined entities (e.g., `?category.id=1`)
+- **Full-text search** - `?search=laptop` across all String fields
+- **Pagination & sorting** - `?page=0&size=20&sort=name,asc`
+- **Export** - CSV, Excel, and PDF with one query param (`?format=csv`)
+- **Bulk operations** - batch create, update, delete with per-item error reporting
+- **Relations & expand** - automatic FK resolution from `categoryId` in body, `?expand=category,tags` to include related entities
+- **Field selection** - `?fields=id,name` for sparse fieldsets (reduce payload size)
+- **Typed errors** - production-ready error responses with proper HTTP status codes
+- **Intelligent caching** - transparent response caching with auto-invalidation on writes
+- **Rate limiting** - per-IP token bucket, configurable per entity
+- **WebSocket real-time** - live CRUD events via raw WebSocket at `/api/ws`
+- **OpenAPI documentation** - auto-generated spec + Swagger UI at `/api/docs` (includes custom controllers)
+- **Soft delete** - timestamp-based with restore endpoint
+- **Audit trail** - who changed what, when, with field-level diffs
+- **Field visibility** - `@FlashReadOnly`, `@FlashWriteOnly`, `@FlashHidden`, `@FlashExportExclude`
+- **Lookup field** - use UUID or any unique field in URLs instead of exposing auto-increment IDs
+- **Custom services** - implement `FlashCrudOperations<T, ID>` to add business logic
+- **Authorization** - `@FlashSecured` for role-based and owner-based endpoint access control
+- **Auto-inject user** - `currentUserField` auto-sets the authenticated user on CREATE, stripped from body
+- **Principal resolver** - `FlashPrincipalResolver` for custom identity extraction (works with `ownerField` and `currentUserField`)
+- **Declarative counters** - `@FlashCounter` for auto-maintained denormalized counts (likes, comments)
+- **Feature guard** - `maxRecords` for record-count limits with dynamic `PlanLimitResolver`
+- **Multi-tenancy** - `tenantField` for automatic data isolation per tenant
+- **Webhooks** - `webhook` for real-time event notifications to external systems
+- **Lifecycle hooks** - `@FlashBeforeCreate`, `@FlashAfterUpdate`, etc. for injecting business logic at CRUD events
+- **Spring Security aware** - audit resolves current user automatically
+- **Type-safe IDs** - supports Long, Integer, UUID, String
 
 ## Quick Start
 
@@ -331,8 +331,8 @@ src/main/resources/flashapi/reports/products.jrxml
 FlashAPI will use your template and feed it the filtered data. If no template exists, a clean table layout is generated dynamically.
 
 Available parameters in your template:
-- `ENTITY_NAME` — the entity name (e.g., "Product")
-- `RECORD_COUNT` — total number of records in this export
+- `ENTITY_NAME` - the entity name (e.g., "Product")
+- `RECORD_COUNT` - total number of records in this export
 
 ### Configuration
 
@@ -361,7 +361,7 @@ See [WebSocket docs](docs/websocket.md) for configuration and security.
 
 ## Configuration
 
-Use `application.yml` or `application.properties` — both work identically.
+Use `application.yml` or `application.properties` - both work identically.
 
 **application.yml:**
 

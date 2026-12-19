@@ -106,5 +106,5 @@ Fix : Augmenter `allocationSize` à 50
 
 ## Références
 
-- **[Best Practices](best-practices.md)** — BaseEntity pattern
-- **[Multi-Tenancy](multi-tenancy.md)** — Data isolation
+- **[Best Practices](best-practices.md)** - BaseEntity pattern
+- **[Multi-Tenancy](multi-tenancy.md)** - Data isolation

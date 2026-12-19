@@ -40,7 +40,7 @@ class RelationIntegrationTest {
     @Test
     @Order(2)
     void createProductWithCategory() throws Exception {
-        // Create product — category relation set via direct DB for test simplicity
+        // Create product - category relation set via direct DB for test simplicity
         mvc.perform(post("/api/products")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

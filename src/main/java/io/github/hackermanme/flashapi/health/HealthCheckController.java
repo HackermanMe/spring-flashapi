@@ -50,7 +50,7 @@ public class HealthCheckController {
     }
 
     /**
-     * Liveness probe — is the application running?
+     * Liveness probe - is the application running?
      * GET /health
      */
     @GetMapping("/health")
@@ -63,7 +63,7 @@ public class HealthCheckController {
     }
 
     /**
-     * Readiness probe — is the application ready to serve traffic?
+     * Readiness probe - is the application ready to serve traffic?
      * GET /ready
      */
     @GetMapping("/ready")

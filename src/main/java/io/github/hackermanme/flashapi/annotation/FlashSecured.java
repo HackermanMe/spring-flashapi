@@ -7,7 +7,7 @@ import java.lang.annotation.Target;
 
 /**
  * Restricts access to auto-generated endpoints for this entity.
- * Requires Spring Security on the classpath — fails fast at startup if absent.
+ * Requires Spring Security on the classpath - fails fast at startup if absent.
  *
  * Resolution priority (first non-empty wins):
  * 1. Specific operation: create(), update(), delete(), read(), list()
@@ -16,9 +16,9 @@ import java.lang.annotation.Target;
  * 4. If annotation present but all empty → "authenticated" (any logged-in user)
  *
  * Special values:
- * - "permitAll" — no restriction (use to open specific operations on a locked entity)
- * - "authenticated" — any authenticated user, no role check
- * - Any other value — treated as a role name (checked via GrantedAuthority)
+ * - "permitAll" - no restriction (use to open specific operations on a locked entity)
+ * - "authenticated" - any authenticated user, no role check
+ * - Any other value - treated as a role name (checked via GrantedAuthority)
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

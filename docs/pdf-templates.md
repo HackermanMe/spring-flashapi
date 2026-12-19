@@ -48,7 +48,7 @@ FlashAPI auto-detects `invoices.jrxml` and uses it.
 
 Download: [https://community.jaspersoft.com/project/jaspersoft-studio](https://community.jaspersoft.com/project/jaspersoft-studio)
 
-**WYSIWYG designer** — drag fields, add logos, preview.
+**WYSIWYG designer** - drag fields, add logos, preview.
 
 ---
 
@@ -177,7 +177,7 @@ flashapi:
 
 ### ❌ Template not found
 
-**Fix:** Check naming — `Invoice` → `invoices.jrxml` (lowercase).
+**Fix:** Check naming - `Invoice` → `invoices.jrxml` (lowercase).
 
 ### ❌ Field not found
 
@@ -213,9 +213,9 @@ No `.jrxml`? FlashAPI generates a clean table layout automatically.
 
 ## Next Steps
 
-- **[Export Guide](export.md)** — CSV/Excel/PDF
-- **[Best Practices](best-practices.md)** — patterns
-- **[Configuration](configuration.md)** — all settings
+- **[Export Guide](export.md)** - CSV/Excel/PDF
+- **[Best Practices](best-practices.md)** - patterns
+- **[Configuration](configuration.md)** - all settings
 
 ---
 

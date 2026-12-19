@@ -46,7 +46,7 @@ import java.util.stream.Stream;
 /**
  * Generic CRUD service using JPA Criteria API.
  * Integrates audit logging and soft delete transparently.
- * No reflection at query time — field metadata is pre-computed.
+ * No reflection at query time - field metadata is pre-computed.
  */
 public class GenericCrudService {
 

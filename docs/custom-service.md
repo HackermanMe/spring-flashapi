@@ -301,21 +301,21 @@ Two beans of the same type stop the application at startup rather than being ign
 
 | Responsibility | Custom Service (you) | FlashAPI |
 |----------------|---------------------|----------|
-| Business logic | Yes | — |
-| Data access | Yes | — |
-| Validation | Yes | — |
-| Transaction | — | Yes (your write and its audit entry are saved together) |
-| Audit, webhooks, events | — | Yes, when the entity enables them |
-| Hooks, counters, soft delete, `currentUserField` | Yes, or through `FlashOperations` | — |
-| Route registration | — | Yes |
-| HTTP method dispatch | — | Yes |
-| Request parameter parsing | — | Yes (page, size, sort, expand) |
-| Path variable conversion | — | Yes (String → Long, UUID, etc.) |
-| Response serialization | — | Yes (only visible fields) |
-| Error handling | — | Yes (exception → HTTP status) |
-| Cache | — | Yes (read/write/invalidate) |
-| Rate limiting | — | Yes (checked before delegation) |
-| OpenAPI spec generation | — | Yes |
+| Business logic | Yes | - |
+| Data access | Yes | - |
+| Validation | Yes | - |
+| Transaction | - | Yes (your write and its audit entry are saved together) |
+| Audit, webhooks, events | - | Yes, when the entity enables them |
+| Hooks, counters, soft delete, `currentUserField` | Yes, or through `FlashOperations` | - |
+| Route registration | - | Yes |
+| HTTP method dispatch | - | Yes |
+| Request parameter parsing | - | Yes (page, size, sort, expand) |
+| Path variable conversion | - | Yes (String → Long, UUID, etc.) |
+| Response serialization | - | Yes (only visible fields) |
+| Error handling | - | Yes (exception → HTTP status) |
+| Cache | - | Yes (read/write/invalidate) |
+| Rate limiting | - | Yes (checked before delegation) |
+| OpenAPI spec generation | - | Yes |
 
 ---
 
@@ -374,7 +374,7 @@ Bulk endpoints delegate to your service:
 - `PUT /bulk` → calls `update()` for each item
 - `DELETE /bulk` → calls `delete()` for each item
 
-Each item is independent — if one fails, others still succeed.
+Each item is independent - if one fails, others still succeed.
 
 ### Audit
 
@@ -546,7 +546,7 @@ FlashAPI returns a 500 response for unhandled runtime exceptions.
 
 **Q: Can I inject `FlashCacheManager` into my service to control caching?**
 
-Yes. But normally you don't need to — FlashAPI handles cache read/write/eviction around your service calls. Inject it only if you need manual eviction (e.g., after a background job updates data).
+Yes. But normally you don't need to - FlashAPI handles cache read/write/eviction around your service calls. Inject it only if you need manual eviction (e.g., after a background job updates data).
 
 **Q: Does the `data` map in `create()` and `update()` include hidden/readOnly fields?**
 
