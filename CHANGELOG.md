@@ -1,5 +1,32 @@
 # Changelog
 
+## [6.0.0](https://github.com/HackermanMe/spring-flashapi/compare/v5.0.0...v6.0.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* refuse unknown filters, serve AI agents over MCP and let owners keep their records private
+* **openapi:** an unknown filter or operator answers 400 UNKNOWN_FILTER, a filter on a relation that the caller may not list 400 UNSUPPORTED_FILTER. The schemas of openapi.json changed, generated clients must be generated again.
+
+### Features
+
+* describe the entities to interfaces and send events to the path of the entity ([48a5c70](https://github.com/HackermanMe/spring-flashapi/commit/48a5c70dc5171ffe70afe88657d387eed5b7b2ec))
+* give the figures of a list, per group ([de9dce0](https://github.com/HackermanMe/spring-flashapi/commit/de9dce095ba022234f49265eed3ca69042e9fda5))
+* **mcp:** entities as tools for AI agents, with dry runs, approvals and the agent named in the audit trail ([a1d654c](https://github.com/HackermanMe/spring-flashapi/commit/a1d654cda7b328d287337513784d051bdc363847))
+* **mcp:** let the application show the approvals on its own page ([06ed4a9](https://github.com/HackermanMe/spring-flashapi/commit/06ed4a90e08c161340bf037e37bed1d79262f274))
+* **openapi:** a schema per entity, nullable fields, ids of relations and x-flashapi for the generators ([a1d654c](https://github.com/HackermanMe/spring-flashapi/commit/a1d654cda7b328d287337513784d051bdc363847))
+* refuse unknown filters, serve AI agents over MCP and let owners keep their records private ([a1d654c](https://github.com/HackermanMe/spring-flashapi/commit/a1d654cda7b328d287337513784d051bdc363847))
+* **security:** ownerReads shows each user only their own records, in lists, exports, history and events ([a1d654c](https://github.com/HackermanMe/spring-flashapi/commit/a1d654cda7b328d287337513784d051bdc363847))
+
+
+### Bug Fixes
+
+* name the fields the database refuses, whatever its language ([3c90cee](https://github.com/HackermanMe/spring-flashapi/commit/3c90cee17d0fb5930afa94fc3d4a66e8fc3e07f8))
+* **openapi:** mark a mandatory relation as required ([3c90cee](https://github.com/HackermanMe/spring-flashapi/commit/3c90cee17d0fb5930afa94fc3d4a66e8fc3e07f8))
+* refuse the deletion date in a write, only a delete sets it ([d3365a4](https://github.com/HackermanMe/spring-flashapi/commit/d3365a4ff267e91db2f3f594fc0ae72c9bc0c55a))
+* search wildcards literally, return an empty page past the last one and correct the owner example ([4b7cafe](https://github.com/HackermanMe/spring-flashapi/commit/4b7cafe60a984d1f744dd3cf70a5e0af2d2c9ca7))
+* write real dates in XLSX exports, honour fields, and search long texts ([583617b](https://github.com/HackermanMe/spring-flashapi/commit/583617b670df40e2a198729ce98d28fb102907a2))
+
 ## [5.0.0](https://github.com/HackermanMe/spring-flashapi/compare/v4.0.0...v5.0.0) (2026-12-15)
 
 
