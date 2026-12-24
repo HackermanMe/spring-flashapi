@@ -40,6 +40,7 @@
   "tools": [
     {"title": "list", "name": "list_gadgets", "arguments": {"filters": {"price.lt": 50, "active": true}, "fields": ["name"]}, "isError": false, "answer": {"meta": {"page": 0, "size": 20, "totalElements": 1, "totalPages": 1}}},
     {"title": "a wrong filter", "name": "list_gadgets", "arguments": {"filters": {"nam": "Desk"}}, "isError": true, "answer": {"code": "UNKNOWN_FILTER"}},
+    {"title": "figures", "name": "stats_gadgets", "arguments": {"group_by": "active", "metrics": ["sum:stock"], "filters": {"price.lt": 50}}, "isError": false, "answer": {"data": [{"group": false, "count": 1, "sum": {"stock": 0}}, {"group": true, "count": 1, "sum": {"stock": 12}}], "meta": {"total": 2, "truncated": false}}},
     {"title": "a wrong field", "name": "create_gadget", "arguments": {"data": {"nam": "Desk"}}, "isError": true, "answer": {"code": "VALIDATION_FAILED"}},
     {"title": "a wrong type", "name": "create_gadget", "arguments": {"data": {"name": "Desk", "stock": "many"}}, "isError": true, "answer": {"code": "VALIDATION_FAILED"}},
     {"title": "a dry run of a change", "name": "update_gadget", "arguments": {"id": "$Desk", "data": {"stock": 4, "active": true}, "dry_run": true}, "isError": false, "answer": {"dry_run": true, "changes": {"stock": {"from": 3, "to": 4}}}},
@@ -57,8 +58,27 @@
     {"title": "no known column", "query": {"format": "csv", "fields": "nam"}, "status": 400, "code": "INVALID_PARAMETER"},
     {"title": "an unknown filter", "query": {"format": "csv", "nam": "Desk"}, "status": 400, "code": "UNKNOWN_FILTER"}
   ],
+  "stats": [
+    {"title": "how many records", "options": {}, "query": {}, "data": [{"count": 5}], "total": 5, "truncated": false},
+    {"title": "the largest group first", "options": {"groupBy": "active"}, "query": {"groupBy": "active"}, "data": [{"group": true, "count": 3}, {"group": false, "count": 2}], "total": 5, "truncated": false},
+    {"title": "groups of the same size in their own order", "options": {"groupBy": "price"}, "query": {"groupBy": "price"}, "data": [{"group": 60, "count": 2}, {"group": 20, "count": 1}, {"group": 35, "count": 1}, {"group": 120.5, "count": 1}], "total": 5, "truncated": false},
+    {"title": "metrics", "options": {"groupBy": "active", "metrics": ["sum:stock", "avg:stock", "min:price", "max:price"], "filters": {"stock": {"neq": 12}}}, "query": {"groupBy": "active", "metrics": "sum:stock,avg:stock,min:price,max:price", "stock.neq": "12"}, "data": [{"group": false, "count": 2, "sum": {"stock": 1}, "avg": {"stock": 0.5}, "min": {"price": 20}, "max": {"price": 60}}, {"group": true, "count": 2, "sum": {"stock": 10}, "avg": {"stock": 5}, "min": {"price": 60}, "max": {"price": 120.5}}], "total": 4, "truncated": false},
+    {"title": "the search of the list", "options": {"search": "lamp", "metrics": "sum:stock"}, "query": {"search": "lamp", "metrics": "sum:stock"}, "data": [{"count": 2, "sum": {"stock": 12}}], "total": 2, "truncated": false},
+    {"title": "the first groups by a metric", "options": {"groupBy": "name", "metrics": ["sum:price"], "sort": "sum:price,asc", "size": 2}, "query": {"groupBy": "name", "metrics": "sum:price", "sort": "sum:price,asc", "size": "2"}, "data": [{"group": "Lamp", "count": 1, "sum": {"price": 20}}, {"group": "Desk lamp", "count": 1, "sum": {"price": 35}}], "total": 5, "truncated": true},
+    {"title": "sorted by group", "options": {"groupBy": "stock", "sort": "group,desc", "filters": {"active": {"eq": true}}}, "query": {"groupBy": "stock", "sort": "group,desc", "active.eq": "true"}, "data": [{"group": 12, "count": 1}, {"group": 7, "count": 1}, {"group": 3, "count": 1}], "total": 3, "truncated": false},
+    {"title": "nothing found", "options": {"search": "sofa", "metrics": ["sum:stock"]}, "query": {"search": "sofa", "metrics": "sum:stock"}, "data": [{"count": 0, "sum": {"stock": null}}], "total": 0, "truncated": false},
+    {"title": "no group", "options": {"search": "sofa", "groupBy": "active"}, "query": {"search": "sofa", "groupBy": "active"}, "data": [], "total": 0, "truncated": false}
+  ],
+  "refusedStats": [
+    {"title": "an unknown group", "query": {"groupBy": "nam"}, "status": 400, "code": "INVALID_PARAMETER"},
+    {"title": "a unit on something else than a date", "query": {"groupBy": "name:month"}, "status": 400, "code": "INVALID_PARAMETER"},
+    {"title": "the sum of a text", "query": {"metrics": "sum:name"}, "status": 400, "code": "INVALID_PARAMETER"},
+    {"title": "an unknown function", "query": {"metrics": "median:price"}, "status": 400, "code": "INVALID_PARAMETER"},
+    {"title": "a sort that is not in the answer", "query": {"groupBy": "active", "sort": "sum:price,desc"}, "status": 400, "code": "UNSUPPORTED_SORT"},
+    {"title": "an unknown filter", "query": {"nam": "Desk"}, "status": 400, "code": "UNKNOWN_FILTER"}
+  ],
   "historyAfterAnUpdate": ["UPDATE", "CREATE"],
-  "toolNames": ["create_gadget", "delete_gadget", "gadget_history", "get_gadget", "list_gadgets", "update_gadget"],
+  "toolNames": ["create_gadget", "delete_gadget", "gadget_history", "get_gadget", "list_gadgets", "stats_gadgets", "update_gadget"],
   "described": {
     "path": "gadgets",
     "name": "Gadget",

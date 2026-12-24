@@ -102,6 +102,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Configuration
 @EnableConfigurationProperties({FlashProperties.class, IdempotencyProperties.class})
@@ -422,9 +423,12 @@ public class FlashAutoConfiguration {
         Map<Class<?>, FlashController> controllers = registrar.registerAll(entities);
         context.getBean(FlashRouteInterceptor.class).start(handlerMapping, controllers, gate, featureGuardHandler);
 
+        Set<EntityMetadata> withStats = entities.stream()
+                .filter(entity -> registrar.hasStats(entity, controllers.get(entity.entityClass())))
+                .collect(Collectors.toSet());
         if (properties.isDescribe() && entities.stream().noneMatch(entity -> "describe".equals(entity.path()))) {
             registrar.registerDescribe(new DescribeEndpoint(entities, gate, securityEvaluator,
-                    context.containsBean("flashWebSocketHandler")));
+                    withStats::contains, context.containsBean("flashWebSocketHandler")));
         }
 
         if (properties.getMcp().isEnabled()) {
@@ -479,7 +483,8 @@ public class FlashAutoConfiguration {
         if (properties.getOpenapi().isEnabled()) {
             boolean exports = properties.getExport().isEnabled();
             registerOpenApiRoutes(entities, new OpenApiGenerator.Extras(exports ? datasets : List.of(),
-                    properties.getImport().isEnabled() ? imports : List.of(), exports && jobs != null, chain != null));
+                    properties.getImport().isEnabled() ? imports : List.of(), exports && jobs != null, chain != null,
+                    withStats::contains));
         }
 
         if (properties.getDashboard().isEnabled()) {

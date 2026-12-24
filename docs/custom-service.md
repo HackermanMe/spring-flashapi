@@ -219,6 +219,7 @@ public class ProductService implements FlashWriteOperations<Product, Long> {
 |--------|--------|
 | `list(entity, pageable, filters)` | A page, with the same filters as the URL |
 | `find(entity, id)` | An `Optional` |
+| `stats(entity, query)` | Counts, sums and averages, with the parameters of [`/stats`](stats.md) |
 | `create(entity, data)` and `create(entity, data, adjust)` | The new record |
 | `update(entity, id, data)` and `update(entity, id, data, adjust)` | The record, or `NOT_FOUND` |
 | `delete(entity, id)`, `restore(entity, id)` | Nothing, or `NOT_FOUND` |

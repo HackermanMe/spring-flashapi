@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The entities as the caller may use them, for an interface that builds itself. What the caller
@@ -37,14 +38,17 @@ public final class DescribeEndpoint {
     private final List<EntityMetadata> entities;
     private final RequestGate gate;
     private final SecurityEvaluator security;
+    private final Predicate<EntityMetadata> stats;
     private final boolean realtime;
 
-    /** @param realtime whether clients can listen to the events */
+    /** @param stats the entities whose figures can be asked
+     * @param realtime whether clients can listen to the events */
     public DescribeEndpoint(List<EntityMetadata> entities, RequestGate gate, SecurityEvaluator security,
-                            boolean realtime) {
+                            Predicate<EntityMetadata> stats, boolean realtime) {
         this.entities = entities;
         this.gate = gate;
         this.security = security;
+        this.stats = stats;
         this.realtime = realtime;
     }
 
@@ -88,6 +92,7 @@ public final class DescribeEndpoint {
         if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST) && may(meta, CrudOperation.EXPORT)) {
             allowed.add("export");
         }
+        if (allowed.contains("list") && stats.test(meta)) allowed.add("stats");
         if (meta.importable() && allowed.contains("create")) allowed.add("import");
         if (meta.bulkEnabled() && writes) allowed.add("bulk");
         if (realtime && meta.websocketEnabled() && may(meta, CrudOperation.READ)) allowed.add("realtime");

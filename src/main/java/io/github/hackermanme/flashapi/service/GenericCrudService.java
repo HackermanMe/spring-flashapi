@@ -27,6 +27,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Lob;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
 import jakarta.persistence.metamodel.SingularAttribute;
@@ -44,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -52,6 +54,7 @@ import java.io.IOException;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
 import java.lang.annotation.Annotation;
+import java.time.temporal.TemporalAccessor;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -216,6 +219,103 @@ public class GenericCrudService {
         query.select(cb.count(root));
         restrict(cb, query, root, meta, filters);
         return entityManager.createQuery(query).getSingleResult();
+    }
+
+    /** {@code {"data": [{"group", "count", "sum": {...}}], "meta": {"total", "truncated"}}} */
+    @Transactional(readOnly = true)
+    public Map<String, Object> figures(EntityMetadata meta, Map<String, String> filters, StatsPlan plan) {
+        List<Object[]> rows = stats(meta, filters, plan);
+        boolean truncated = rows.size() > plan.limit();
+        long total = truncated ? count(meta, filters) : rows.stream().mapToLong(row -> (Long) row[1]).sum();
+        List<Map<String, Object>> data = new ArrayList<>();
+        for (Object[] row : truncated ? rows.subList(0, plan.limit()) : rows) {
+            Map<String, Object> shown = new LinkedHashMap<>();
+            if (plan.group() != null) shown.put("group", row[0]);
+            shown.put("count", row[1]);
+            for (int i = 0; i < plan.metrics().size(); i++) {
+                StatsPlan.Metric metric = plan.metrics().get(i);
+                @SuppressWarnings("unchecked")
+                var values = (Map<String, Object>) shown.computeIfAbsent(metric.functionName(), f -> new LinkedHashMap<>());
+                values.put(metric.field().name(), row[i + 2]);
+            }
+            data.add(shown);
+        }
+        if (plan.latest()) {
+            // in the order of time, what has no date still at the end
+            int dated = !data.isEmpty() && data.get(data.size() - 1).get("group") == null ? data.size() - 1 : data.size();
+            Collections.reverse(data.subList(0, dated));
+        }
+        return Map.of("data", data, "meta", Map.of("total", total, "truncated", truncated));
+    }
+
+    /** One row per group: its value, how many records, then the metrics. One more than the limit when there are more. */
+    private List<Object[]> stats(EntityMetadata meta, Map<String, String> filters, StatsPlan plan) {
+        var cb = (HibernateCriteriaBuilder) entityManager.getCriteriaBuilder();
+        CriteriaQuery<Tuple> query = cb.createTupleQuery();
+        Root<?> root = query.from(meta.resolvedEntityClass());
+        restrict(cb, query, root, meta, filters);
+
+        List<Expression<?>> groups = groups(cb, root, plan);
+        List<Expression<?>> figures = new ArrayList<>(List.of(cb.count(root)));
+        plan.metrics().forEach(metric -> figures.add(figure(cb, root, metric)));
+        query.multiselect(Stream.concat(groups.stream(), figures.stream()).toArray(Selection<?>[]::new));
+        if (!groups.isEmpty()) {
+            List<Order> orders = new ArrayList<>();
+            if (plan.order() > 0) orders.add(emptyLast(cb, figures.get(plan.order() - 1), plan.descending()));
+            for (Expression<?> group : groups) orders.add(emptyLast(cb, group, plan.order() == 0 && plan.descending()));
+            query.groupBy(groups.toArray(Expression<?>[]::new)).orderBy(orders);
+        }
+        TypedQuery<Tuple> typed = entityManager.createQuery(query);
+        if (!groups.isEmpty()) typed.setMaxResults(plan.limit() + 1);
+        recordMetric(meta.entityName(), "READ");
+        return typed.getResultList().stream().map(row -> {
+            Object[] all = row.toArray();
+            Object[] shown = new Object[1 + figures.size()];
+            if (!groups.isEmpty()) shown[0] = plan.unit() == null ? all[0] : dateLabel(all, groups.size());
+            System.arraycopy(all, groups.size(), shown, 1, figures.size());
+            return shown;
+        }).toList();
+    }
+
+    private List<Expression<?>> groups(HibernateCriteriaBuilder cb, Root<?> root, StatsPlan plan) {
+        if (plan.group() == null) return List.of();
+        if (plan.relation() != null) {
+            Class<?> target = EntityMetadata.resolveClass(plan.relation().targetEntity());
+            String key = entityManager.getMetamodel().entity(target).getId(plan.relation().targetIdType()).getName();
+            return List.of(root.get(plan.relation().relationField().getName()).get(key));
+        }
+        if (plan.unit() == null) return List.of(root.get(plan.group()));
+        // the day of a date with a time zone is the one of the database session
+        Path<TemporalAccessor> date = root.get(plan.group());
+        List<Expression<?>> parts = List.of(cb.year(date), cb.month(date), cb.day(date));
+        return parts.subList(0, plan.unit().ordinal() + 1);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Expression<?> figure(CriteriaBuilder cb, Root<?> root, StatsPlan.Metric metric) {
+        Path<?> path = root.get(metric.field().name());
+        Class<?> type = ClassUtils.resolvePrimitiveIfNecessary(metric.field().type());
+        return switch (metric.function()) {
+            case SUM -> Set.of(Integer.class, Short.class, Byte.class).contains(type)
+                    ? cb.sumAsLong((Expression<Integer>) path)
+                    : type == Float.class ? cb.sumAsDouble((Expression<Float>) path) : cb.sum((Expression<Number>) path);
+            case AVG -> cb.avg((Expression<Number>) path);
+            case MIN -> cb.min((Expression<Number>) path);
+            case MAX -> cb.max((Expression<Number>) path);
+        };
+    }
+
+    /** Whatever the database prefers, what has no value comes last. */
+    private static Order emptyLast(HibernateCriteriaBuilder cb, Expression<?> by, boolean descending) {
+        return descending ? cb.desc(by, false) : cb.asc(by, false);
+    }
+
+    /** 2026, 2026-12 or 2026-12-24. */
+    private static String dateLabel(Object[] parts, int size) {
+        if (parts[0] == null) return null;
+        StringBuilder label = new StringBuilder("%04d".formatted(((Number) parts[0]).intValue()));
+        for (int i = 1; i < size; i++) label.append("-%02d".formatted(((Number) parts[i]).intValue()));
+        return label.toString();
     }
 
     /** Gives every matching row to the reader, without ever holding more than a batch of them. */

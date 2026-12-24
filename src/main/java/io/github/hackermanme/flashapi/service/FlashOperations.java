@@ -11,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.context.request.RequestContextHolder;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -38,6 +39,21 @@ public final class FlashOperations {
 
     public <T> Page<T> list(Class<T> entity, Pageable pageable, Map<String, String> filters) {
         return crudService.list(metadata(entity), pageable, filters).map(entity::cast);
+    }
+
+    /**
+     * How many records match, with their sums, averages, smallest and largest values, per group.
+     *
+     * @param query the parameters of the {@code /stats} route: {@code groupBy}, {@code metrics}, {@code sort},
+     *              {@code size}, {@code search} and the filters
+     * @return {@code data}, one map per group, and {@code meta}
+     */
+    public Map<String, Object> stats(Class<?> entity, Map<String, String> query) {
+        EntityMetadata meta = metadata(entity);
+        Map<String, String> filters = new HashMap<>(query);
+        StatsPlan plan = StatsPlan.take(meta, filters);
+        crudService.requireKnownFilters(meta, filters.keySet());
+        return crudService.figures(meta, filters, plan);
     }
 
     public <T> Optional<T> find(Class<T> entity, Object id) {

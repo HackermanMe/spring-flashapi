@@ -12,6 +12,7 @@ import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
+import io.github.hackermanme.flashapi.service.StatsPlan;
 import io.github.hackermanme.flashapi.service.ValueConverter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.util.ClassUtils;
@@ -25,7 +26,8 @@ import java.util.stream.Collectors;
 final class McpTools {
 
     private static final Set<String> LIST_PARAMETERS = Set.of(
-            "page", "size", "sort", "expand", "fields", "format", "reimportable", "search", "deleted");
+            "page", "size", "sort", "expand", "fields", "format", "reimportable", "search", "deleted",
+            "groupBy", "metrics");
     private static final String WAITS = " A person has to approve it: the answer gives the address to send them to.";
 
     @FunctionalInterface
@@ -102,6 +104,11 @@ final class McpTools {
                     "Find " + many.replace('_', ' ') + ": filter, search, sort, page.",
                     listProperties(), List.of(), Map.of("readOnlyHint", true));
         }
+        if (offered.contains(CrudOperation.LIST) && controller.hasStats() && generated.test("stats")) {
+            add("stats_" + many, CrudOperation.LIST, this::stats, "Count " + many.replace('_', ' ')
+                            + ", add up or average their numbers, per group. Use it instead of reading every page.",
+                    statsProperties(), List.of(), Map.of("readOnlyHint", true));
+        }
         if (offered.contains(CrudOperation.READ) && generated.test("getById")) {
             add("get_" + one, CrudOperation.READ, (args, request) -> Map.of("data", controller.show(identifier(args))),
                     "Read one " + label + " by its " + key + ".", id, List.of("id"), Map.of("readOnlyHint", true));
@@ -177,6 +184,23 @@ final class McpTools {
         return properties;
     }
 
+    private Map<String, Object> statsProperties() {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("group_by", Map.of("type", "string", "description", "One of "
+                + String.join(", ", StatsPlan.groupable(meta)) + ". A date can be cut: date:day, date:month or date:year"));
+        List<String> metrics = StatsPlan.metricNames(meta);
+        if (!metrics.isEmpty()) {
+            properties.put("metrics", Map.of("type", "array", "items", Map.of("type", "string", "enum", metrics),
+                    "description", "Besides the count, which is always given"));
+        }
+        properties.putAll(listProperties());
+        List.of("page", "fields").forEach(properties::remove);
+        properties.put("sort", Map.of("type", "string", "description", "count, group or a metric, then ,asc or ,desc"));
+        properties.put("size", Map.of("type", "integer", "minimum", 1, "maximum", StatsPlan.MAX_GROUPS,
+                "default", StatsPlan.DEFAULT_GROUPS));
+        return properties;
+    }
+
     private Map<String, Object> data(Map<String, Class<?>> writable) {
         Map<String, Object> properties = new LinkedHashMap<>();
         writable.forEach((name, type) -> {
@@ -219,24 +243,38 @@ final class McpTools {
 
     // --- what they do ---
 
+    private Map<String, Object> stats(Map<String, Object> args, HttpServletRequest request) {
+        Map<String, String> params = selection(args, "search", "sort", "size", "deleted");
+        if (args.get("group_by") != null) params.put("groupBy", args.get("group_by").toString());
+        if (args.get("metrics") instanceof Collection<?> metrics) params.put("metrics", joined(metrics));
+        return controller.stats(params).getBody();
+    }
+
     private Map<String, Object> list(Map<String, Object> args, HttpServletRequest request) {
+        Map<String, String> params = selection(args, "search", "sort", "page", "size", "deleted");
+        if (args.get("fields") instanceof Collection<?> fields) params.put("fields", joined(fields));
+        return controller.list(params).getBody();
+    }
+
+    private static String joined(Collection<?> values) {
+        return values.stream().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    /** The filters, checked, and these parameters. */
+    private Map<String, String> selection(Map<String, Object> args, String... names) {
         Map<String, String> params = new HashMap<>();
         if (args.get("filters") instanceof Map<?, ?> filters) {
             filters.forEach((name, value) -> {
                 // an attribute can have the name of a parameter of the route
                 String key = LIST_PARAMETERS.contains(name.toString()) ? name + ".eq" : name.toString();
-                params.put(key, value instanceof Collection<?> values
-                        ? values.stream().map(String::valueOf).collect(Collectors.joining(",")) : String.valueOf(value));
+                params.put(key, value instanceof Collection<?> values ? joined(values) : String.valueOf(value));
             });
         }
         controller.requireKnownFilters(params.keySet());
-        for (String name : List.of("search", "sort", "page", "size", "deleted")) {
+        for (String name : names) {
             if (args.get(name) != null) params.put(name, args.get(name).toString());
         }
-        if (args.get("fields") instanceof Collection<?> fields) {
-            params.put("fields", fields.stream().map(String::valueOf).collect(Collectors.joining(",")));
-        }
-        return controller.list(params).getBody();
+        return params;
     }
 
     private Map<String, Object> create(Map<String, Object> args, HttpServletRequest request) {

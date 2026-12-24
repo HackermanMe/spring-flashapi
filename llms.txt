@@ -50,6 +50,7 @@ Facts that are easy to get wrong:
 ## Optional
 
 - [Relations](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/relations.md)
+- [Figures](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/stats.md)
 - [Export](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/export.md)
 - [Import](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/import.md)
 - [Audit](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/audit.md)

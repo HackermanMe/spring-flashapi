@@ -62,6 +62,7 @@ PUT    /api/invoices/{id}         # Owner or ADMIN only
 DELETE /api/invoices/{id}         # Owner or ADMIN only, soft delete with restore
 GET    /api/invoices/{id}/history # Complete audit trail
 GET    /api/invoices/export?format=pdf  # Instant PDF export
+GET    /api/invoices/stats?groupBy=status&metrics=sum:total  # Figures for a dashboard
 ```
 
 `ownerField` protects writes, not reads: every user of the tenant who may read invoices sees all of them. Add `ownerReads = true` to show each user only their own. See [Security](docs/security.md#owner-based-access-control).
@@ -410,6 +411,7 @@ flashapi.websocket.enabled=true
 | [Getting Started](docs/getting-started.md) | Installation and first steps |
 | [Annotations](docs/annotations.md) | Full annotation reference |
 | [Custom Services](docs/custom-service.md) | Taking control of business logic |
+| [Figures](docs/stats.md) | Counts, sums and averages per group, for dashboards |
 | [Export](docs/export.md) | CSV, Excel, and PDF export, report datasets, background exports |
 | [Import](docs/import.md) | CSV and Excel import with template, dry run and error report |
 | [Bulk Operations](docs/bulk.md) | Batch create, update, delete |

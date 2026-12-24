@@ -28,6 +28,7 @@ For an entity `Product`:
 | Tool | Does |
 |------|------|
 | `list_products` | Filter, search, sort, page, choose the fields |
+| `stats_products` | Count, add up and average, per group ([stats.md](stats.md)) |
 | `get_product` | Read one |
 | `create_product`, `update_product`, `delete_product` | Write. All accept `dry_run` |
 | `product_history` | Who changed it, when (if audited) |

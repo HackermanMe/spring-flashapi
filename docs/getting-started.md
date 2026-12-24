@@ -583,6 +583,7 @@ java {
 - [Filtering & Search](search.md) -- advanced query capabilities
 - [Bulk Operations](bulk.md) -- batch create, update, delete
 - [Export](export.md) -- CSV, XLSX, PDF export
+- [Figures](stats.md) -- counts, sums and averages per group
 - [Relations](relations.md) -- handling entity relationships
 - [Caching](cache.md) -- response caching configuration
 - [Rate Limiting](rate-limiting.md) -- request throttling

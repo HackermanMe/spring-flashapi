@@ -36,6 +36,7 @@ import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.service.FlashCrudOperations;
 import io.github.hackermanme.flashapi.service.FlashWriteOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
+import io.github.hackermanme.flashapi.service.StatsPlan;
 import io.github.hackermanme.flashapi.service.ValueConverter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.data.domain.Page;
@@ -303,6 +304,28 @@ public final class FlashController {
     }
 
     @SuppressWarnings("unchecked")
+    /** False when the application reads the records itself: only it knows which ones to count. */
+    boolean hasStats() {
+        return customService == null && metadata.isOperationAllowed(CrudOperation.LIST);
+    }
+
+    /** Figures about the records of the same list. */
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<Map<String, Object>> stats(Map<String, String> params) {
+        if (!hasStats()) throw methodNotAllowed();
+        Map<String, String> filters = new HashMap<>(params);
+        StatsPlan plan = StatsPlan.take(metadata, filters);
+        RESERVED_PARAMS.forEach(filters::remove);
+        checkFilters(filters);
+
+        String cacheKey = cacheKey("stats:" + plan + ":" + filterKey(filters));
+        Object cached = cacheManager.getFromCache(metadata, cacheKey);
+        if (cached != null) return ResponseEntity.ok((Map<String, Object>) cached);
+        Map<String, Object> answer = crudService.figures(metadata, filters, plan);
+        cacheManager.putInCache(metadata, cacheKey, answer);
+        return ResponseEntity.ok(answer);
+    }
+
     public ResponseEntity<Map<String, Object>> getById(Object id, Map<String, String> params) {
         if (!metadata.isOperationAllowed(CrudOperation.READ)) {
             throw methodNotAllowed();

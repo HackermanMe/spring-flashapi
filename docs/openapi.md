@@ -46,6 +46,7 @@ The spec is built from the same `EntityMetadata` used for route registration **p
 
 - **CRUD operations** -- GET (list), GET by ID, POST, PUT, DELETE
 - **Pagination parameters** -- `page`, `size`, `sort`, `search`, `expand`
+- **Figures** -- `GET /{entity}/stats?groupBy=&metrics=`
 - **Export endpoint** -- `GET /{entity}/export?format=csv|xlsx|pdf`
 - **Bulk operations** -- POST/PUT/DELETE on `/{entity}/bulk`
 - **Soft delete restore** -- `POST /{entity}/{id}/restore` (when `softDelete = true`)

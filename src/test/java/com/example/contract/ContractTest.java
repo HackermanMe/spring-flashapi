@@ -111,6 +111,29 @@ class ContractTest {
     }
 
     @TestFactory
+    Stream<DynamicTest> stats() {
+        return each("stats", one -> {
+            JsonNode answer = send(query("/api/gadgets/stats", one), 200);
+            assertSame(answer.path("data"), one.path("data"));
+            assertThat(answer.at("/meta/total").asInt()).isEqualTo(one.path("total").asInt());
+            assertThat(answer.at("/meta/truncated")).isEqualTo(one.path("truncated"));
+        });
+    }
+
+    @TestFactory
+    Stream<DynamicTest> refusedStats() {
+        return each("refusedStats", one ->
+                assertThat(send(query("/api/gadgets/stats", one), one.path("status").asInt()).path("code"))
+                        .isEqualTo(one.path("code")));
+    }
+
+    /** 20 and 20.0 are the same number. */
+    private static void assertSame(JsonNode actual, JsonNode expected) {
+        assertThat(actual.equals((a, b) -> a.isNumber() && b.isNumber() && a.asDouble() == b.asDouble() ? 0
+                : a.equals(b) ? 0 : 1, expected)).as(actual + " should be " + expected).isTrue();
+    }
+
+    @TestFactory
     Stream<DynamicTest> tools() {
         return each("tools", one -> {
             String arguments = one.path("arguments").toString();

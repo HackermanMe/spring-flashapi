@@ -185,12 +185,19 @@ public final class FlashRouteRegistrar {
         log.info("FlashAPI: MCP server at {}/mcp with {} tools", basePath, tools.size());
     }
 
+    /** Never when the application answers the list itself: the figures would tell more than its rules allow. */
+    public boolean hasStats(EntityMetadata meta, FlashController controller) {
+        return controller.hasStats() && isGenerated(meta, "stats");
+    }
+
     /** False when the application answers this route itself: its rules are not ours to skip. */
     private boolean isGenerated(EntityMetadata meta, String operation) {
         String collection = basePath + "/" + meta.path();
         String item = collection + "/{id}";
         return !switch (operation) {
             case "list" -> isAlreadyMapped(collection, RequestMethod.GET);
+            case "stats" -> isAlreadyMapped(collection, RequestMethod.GET)
+                    || isAlreadyMapped(collection + "/stats", RequestMethod.GET);
             case "create" -> isAlreadyMapped(collection, RequestMethod.POST);
             case "getById" -> isAlreadyMapped(item, RequestMethod.GET);
             case "update" -> isAlreadyMapped(item, RequestMethod.PUT);
@@ -271,6 +278,9 @@ public final class FlashRouteRegistrar {
             }
             if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST)) {
                 register(collectionPath + "/export", RequestMethod.GET, controller, "export");
+            }
+            if (hasStats(meta, controller)) {
+                register(collectionPath + "/stats", RequestMethod.GET, controller, "stats");
             }
             if (meta.importable()) {
                 registerImport(collectionPath + "/import", controller.importDataset(), meta, controller::evictCache);

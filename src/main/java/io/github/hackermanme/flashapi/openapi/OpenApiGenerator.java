@@ -9,12 +9,14 @@ import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
+import io.github.hackermanme.flashapi.service.StatsPlan;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.function.Predicate;
 
 public final class OpenApiGenerator {
 
@@ -23,10 +25,10 @@ public final class OpenApiGenerator {
     private final List<ControllerEndpoint> controllerEndpoints;
     private final Extras extras;
 
-    /** The endpoints that do not belong to an entity. */
+    /** The endpoints that do not belong to an entity, and the entities that give their figures. */
     public record Extras(List<ExportDataset<?>> exports, List<ImportDataset> imports, boolean exportJobs,
-                         boolean auditVerification) {
-        static final Extras NONE = new Extras(List.of(), List.of(), false, false);
+                         boolean auditVerification, Predicate<EntityMetadata> stats) {
+        static final Extras NONE = new Extras(List.of(), List.of(), false, false, entity -> false);
     }
 
     public OpenApiGenerator(FlashProperties properties, List<EntityMetadata> entities) {
@@ -372,6 +374,9 @@ public final class OpenApiGenerator {
             if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST)) {
                 paths.put(collectionPath + "/export", buildExportOperation(meta));
             }
+            if (extras.stats().test(meta)) {
+                paths.put(collectionPath + "/stats", buildStatsOperation(meta));
+            }
             if (properties.getImport().isEnabled() && meta.importable()
                     && meta.isOperationAllowed(CrudOperation.CREATE)) {
                 paths.put(collectionPath + "/import", 
@@ -515,6 +520,36 @@ public final class OpenApiGenerator {
                 )
         ));
         return op;
+    }
+
+    private Map<String, Object> buildStatsOperation(EntityMetadata meta) {
+        Map<String, Object> figures = Map.of("type", "object",
+                "additionalProperties", Map.of("type", "number", "nullable", true));
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("group", Map.of("nullable", true, "description", "Not there without groupBy"));
+        row.put("count", Map.of("type", "integer"));
+        for (String function : List.of("sum", "avg", "min", "max")) row.put(function, figures);
+        Map<String, Object> answer = Map.of("type", "object", "required", List.of("data", "meta"), "properties", Map.of(
+                "data", Map.of("type", "array", "items",
+                        Map.of("type", "object", "required", List.of("count"), "properties", row)),
+                "meta", Map.of("type", "object", "required", List.of("total", "truncated"), "properties", Map.of(
+                        "total", Map.of("type", "integer"), "truncated", Map.of("type", "boolean")))));
+        return Map.of("get", Map.of(
+                "summary", "Figures about " + meta.entityName() + ": how many, sums, averages, per group",
+                "operationId", "stats" + meta.entityName(),
+                "tags", List.of(meta.entityName()),
+                "parameters", List.of(
+                        queryParam("groupBy", "One of " + String.join(", ", StatsPlan.groupable(meta))
+                                + ". A date is cut with :day, :month or :year"),
+                        queryParam("metrics", "Comma-separated. Available: "
+                                + String.join(", ", StatsPlan.metricNames(meta))),
+                        queryParam("sort", "count, group or one of the metrics, then ,asc or ,desc"),
+                        Map.of("name", "size", "in", "query", "required", false, "description", "The most groups to give",
+                                "schema", Map.of("type", "integer", "minimum", 1, "maximum", StatsPlan.MAX_GROUPS,
+                                        "default", StatsPlan.DEFAULT_GROUPS)),
+                        queryParam("search", "Same as in the list, like the filters")),
+                "responses", Map.of("200", Map.of("description", "One row per group", "content", jsonContent(answer)))
+        ));
     }
 
     private Map<String, Object> buildBulkOperations(EntityMetadata meta) {
