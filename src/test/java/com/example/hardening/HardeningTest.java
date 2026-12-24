@@ -242,6 +242,17 @@ class HardeningTest {
                 .andExpect(content().string(containsString("\"deletedAt\"")));
     }
 
+    /** Otherwise the right to update would be the right to delete, without its approval nor its audit. */
+    @Test
+    void onlyADeleteSetsTheDeletionDate() throws Exception {
+        long id = create("/api/documents", "{\"name\":\"kept\",\"deletedAt\":\"2024-01-01T00:00:00Z\"}", null, "date-a");
+        mvc.perform(json(put("/api/documents/" + id), "{\"name\":\"kept too\",\"deletedAt\":\"2024-01-01T00:00:00Z\"}")
+                .header("X-Tenant-Id", "date-a")).andExpect(status().isOk());
+
+        mvc.perform(get("/api/documents/" + id).header("X-Tenant-Id", "date-a"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("kept too")));
+    }
+
     @Test
     void recordLimitIsCountedPerTenant() throws Exception {
         create("/api/quotas", "{}", null, "quota-a");

@@ -173,10 +173,12 @@ public final class EntityScanner {
         List<FieldMetadata> immutableFields = Collections.unmodifiableList(fields);
         Map<String, FieldMetadata> fieldsByName = immutableFields.stream()
                 .collect(Collectors.toUnmodifiableMap(FieldMetadata::name, Function.identity()));
+        // only a delete sets the deletion date: the right to update is not the right to delete
+        String deletionDate = annotation.softDelete() ? features.getSoftDelete().getAttributeName() : null;
         List<FieldMetadata> creatableFields = immutableFields.stream()
-                .filter(FieldMetadata::isAcceptedInCreate).toList();
+                .filter(field -> field.isAcceptedInCreate() && !field.name().equals(deletionDate)).toList();
         List<FieldMetadata> updatableFields = immutableFields.stream()
-                .filter(FieldMetadata::isAcceptedInUpdate).toList();
+                .filter(field -> field.isAcceptedInUpdate() && !field.name().equals(deletionDate)).toList();
         List<FieldMetadata> visibleFields = immutableFields.stream()
                 .filter(FieldMetadata::isVisibleInResponse).toList();
         List<FieldMetadata> exportableFields = immutableFields.stream()

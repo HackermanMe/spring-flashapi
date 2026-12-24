@@ -678,7 +678,7 @@ public final class OpenApiGenerator {
         if (field.maxLength() != null) {
             schema.put("maxLength", field.maxLength());
         }
-        if (field.nullable()) {
+        if (field.nullable() && !field.primaryKey()) {
             schema.put("nullable", true);
         }
         return schema;
