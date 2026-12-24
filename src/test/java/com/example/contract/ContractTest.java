@@ -24,8 +24,10 @@ import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /** The cases shared with the Python server and the TypeScript client. */
 @SpringBootTest(classes = ContractApp.class, properties = {
@@ -106,6 +108,17 @@ class ContractTest {
     private JsonNode rpc(String method, String params) throws Exception {
         return send(post("/api/mcp").contentType(MediaType.APPLICATION_JSON).content(
                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":" + params + "}"), 200).path("result");
+    }
+
+    @Test
+    void historyStartsWithTheLatest() throws Exception {
+        String record = "/api/gadgets/" + send(post("/api/gadgets").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Stool\"}"), 201).at("/data/id").asLong();
+        send(put(record).contentType(MediaType.APPLICATION_JSON).content("{\"stock\":1}"), 200);
+        List<String> actions = new ArrayList<>();
+        send(get(record + "/history"), 200).path("data").forEach(entry -> actions.add(entry.path("action").asText()));
+        mvc.perform(delete(record)).andReturn();
+        assertThat(JSON.<JsonNode>valueToTree(actions)).isEqualTo(cases.path("historyAfterAnUpdate"));
     }
 
     @Test

@@ -47,6 +47,7 @@
     {"title": "a delete waits for a person", "name": "delete_gadget", "arguments": {"id": "$Lamp"}, "isError": false, "answer": {"status": "approval_required"}},
     {"title": "unknown record", "name": "get_gadget", "arguments": {"id": 999999}, "isError": true, "answer": {"code": "NOT_FOUND"}}
   ],
+  "historyAfterAnUpdate": ["UPDATE", "CREATE"],
   "toolNames": ["create_gadget", "delete_gadget", "gadget_history", "get_gadget", "list_gadgets", "update_gadget"],
   "entity": {
     "schema": "Gadget",
