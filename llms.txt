@@ -1,0 +1,58 @@
+# Spring FlashAPI
+
+> Generates a REST API, and an MCP server for AI agents, from JPA entities, on Spring Boot 3.2 or later and 4.x, Java 21. Maven: io.github.hackermanme:spring-flashapi.
+
+Shortest working program:
+
+```java
+@SpringBootApplication
+@EnableFlashApi
+public class App {
+    public static void main(String[] args) { SpringApplication.run(App.class, args); }
+}
+
+@Entity
+@FlashEntity(softDelete = true)
+public class Product {
+    @Id @GeneratedValue private Long id;
+    private String name;
+    private BigDecimal price;
+    private LocalDateTime deletedAt;   // needed by softDelete
+}
+```
+
+Facts that are easy to get wrong:
+
+- No repository, service, controller or DTO to write: `/api/products` exists with the annotation.
+- `@FlashAudit`, `@FlashMultiTenant`, `@FlashWebhook` and `@FeatureGuard` no longer exist (removed in 5.0): use `@FlashEntity(trackFields = true, tenantField = "tenantId", webhook = true, maxRecords = 100)`.
+- Filters use a dot: `?price.gte=10&name.contains=desk&category.id=3`. Operators: eq, neq, gt, gte, lt, lte, contains, startswith, endswith, in, isnull. An unknown field is a 400.
+- `?sort=price,desc`, `?search=text`, `?page=0&size=20` (pages start at 0), `?fields=id,name`, `?expand=category`.
+- Lists answer `{"data": [...], "meta": {"page", "size", "totalElements", "totalPages"}}`, a record `{"data": {...}}`, an error is `application/problem+json` with a stable `code`.
+- A relation is written with its id: `{"categoryId": 3}`.
+- Access is `@FlashSecured(read = "USER", write = "EDITOR")`. `ownerField` protects writes only; add `ownerReads = true` to hide the records of others.
+- An entity with `tenantField` needs `flashapi.tenant.source=jwt-claim`, a `TenantResolver` bean, or `flashapi.tenant.trust-header=true` behind a proxy: the application does not start without one.
+- In your own code, write with the `FlashOperations` bean, not with a repository: audit, webhooks, events and tenant isolation come with it (it does not check roles).
+- For AI agents: `flashapi.mcp.enabled=true` and `flashapi.mcp.secret` serve `POST /api/mcp`. Deletes wait for a person.
+
+## Docs
+
+- [Getting started](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/getting-started.md): installation, first entity
+- [Annotations](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/annotations.md): every attribute
+- [Configuration](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/configuration.md): every property
+- [Security](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/security.md): roles, permissions, owners, scopes
+- [Multi-tenancy](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/multi-tenancy.md): one database, several customers
+- [Custom services](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/custom-service.md): your business rules behind the generated routes
+- [Lifecycle hooks](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/lifecycle-hooks.md): code before and after a write
+- [AI agents](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/mcp.md): MCP server, dry run, approvals
+- [Errors](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/error-handling.md): every code
+- [Migration](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/migration.md): between major versions
+
+## Optional
+
+- [Relations](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/relations.md)
+- [Export](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/export.md)
+- [Import](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/import.md)
+- [Audit](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/audit.md)
+- [WebSocket](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/websocket.md)
+- [Scaling](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/scaling.md)
+- [Cookbook](https://raw.githubusercontent.com/HackermanMe/spring-flashapi/main/docs/cookbook.md)

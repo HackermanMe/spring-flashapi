@@ -6,8 +6,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.FlashEventBroadcaster;
+import io.github.hackermanme.flashapi.tenant.OwnerContext;
 import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
+import io.github.hackermanme.flashapi.tenant.TenantHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
@@ -38,6 +40,7 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
     /** Session attribute holding the tenant resolved during the handshake. */
     static final String TENANT_ATTRIBUTE = "flashapi.tenant";
     static final String SCOPES_ATTRIBUTE = "flashapi.scopes";
+    static final String READER_ATTRIBUTE = "flashapi.reader";
 
     private record Client(WebSocketSession session, Set<String> topics) {}
 
@@ -46,7 +49,8 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
      *
      * @param known whether the entity is one of FlashAPI: an instance that does not know it must not guess
      */
-    private record Event(String origin, String entity, boolean known, String tenant, String scope, String message) {}
+    private record Event(String origin, String entity, boolean known, String tenant, String scope, String owner,
+                         String message) {}
 
     private final String instance = UUID.randomUUID().toString();
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
@@ -100,13 +104,18 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
 
     @Override
     public void broadcast(String entity, String eventType, Map<String, Object> data) {
+        broadcast(entity, eventType, data, null);
+    }
+
+    @Override
+    public void broadcast(String entity, String eventType, Map<String, Object> data, String owner) {
         EntityMetadata meta = entities.get(entity);
         Object scope = meta != null && meta.isScoped() && data != null ? data.get(meta.scopeField()) : null;
         Event event;
         String shared;
         try {
             event = new Event(instance, entity, meta != null, TenantContext.get(),
-                    scope == null ? null : scope.toString(), mapper.writeValueAsString(Map.of(
+                    scope == null ? null : scope.toString(), owner, mapper.writeValueAsString(Map.of(
                     "type", eventType,
                     "entity", entity,
                     "data", data != null ? data : Map.of(),
@@ -161,7 +170,7 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
             clients.remove(session.getId());
             return;
         }
-        if (!mayReceive(session, meta, event.tenant(), event.scope())) return;
+        if (!mayReceive(session, meta, event)) return;
         try {
             session.sendMessage(message);
         } catch (IOException | RuntimeException e) {
@@ -171,17 +180,22 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
         }
     }
 
-    /** Same rules as the REST API: tenant isolation first, then read permission. */
-    private boolean mayReceive(WebSocketSession session, EntityMetadata meta, String tenant, String scope) {
+    /** Same rules as the REST API: tenant, scope and owner first, then read permission. */
+    private boolean mayReceive(WebSocketSession session, EntityMetadata meta, Event event) {
         if (meta == null) return true; // custom event, not tied to a FlashAPI entity
         if (meta.isMultiTenant()
-                && (tenant == null || !tenant.equals(session.getAttributes().get(TENANT_ATTRIBUTE)))) {
+                && (event.tenant() == null || !event.tenant().equals(session.getAttributes().get(TENANT_ATTRIBUTE)))) {
             return false;
         }
         // a hidden scope field is absent from the event: then only unrestricted users receive it
         if (meta.isScoped() && !(session.getAttributes().get(SCOPES_ATTRIBUTE) instanceof Scopes scopes
-                && scopes.allows(scope))) {
+                && scopes.allows(event.scope()))) {
             return false;
+        }
+        if (meta.ownerReads()) {
+            if (!(session.getAttributes().get(READER_ATTRIBUTE) instanceof OwnerContext.Reader reader)) return false;
+            if (TenantHandler.restrictedToOwner(meta, reader)
+                    && (event.owner() == null || !event.owner().equals(reader.identifier()))) return false;
         }
         return securityEvaluator.canRead(meta, session.getPrincipal());
     }

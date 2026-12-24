@@ -14,6 +14,7 @@ import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
+import io.github.hackermanme.flashapi.registry.RelationMetadata;
 import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
@@ -31,6 +32,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -38,6 +40,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.annotation.Annotation;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -111,7 +114,8 @@ public class GenericCrudService {
         };
         if (eventType == null) return;
         Map<String, Object> data = serialize(meta, entity);
-        broadcaster.broadcast(meta.entityName(), eventType, data);
+        Object owner = meta.ownerReads() ? tenantHandler.ownerOf(meta, entity) : null;
+        broadcaster.broadcast(meta.entityName(), eventType, data, owner == null ? null : owner.toString());
     }
 
     private void publish(EntityMetadata meta, String event, Object entity) {
@@ -143,8 +147,32 @@ public class GenericCrudService {
         });
     }
 
+    private final ThreadLocal<Boolean> rehearsing = new ThreadLocal<>();
+
+    /**
+     * Runs generated writes, with every check down to the database, then undoes them. The hooks of the
+     * application are not called, since nobody can undo what they do; webhooks and events wait for a
+     * commit that never comes.
+     */
+    @Transactional
+    public <R> R rehearse(Supplier<R> write) {
+        rehearsing.set(true);
+        try {
+            return write.get();
+        } finally {
+            rehearsing.remove();
+            // the request may go on with the same session: it must read the real state again
+            entityManager.clear();
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        }
+    }
+
+    private void runHooks(Class<? extends Annotation> type, Object entity, HttpServletRequest request) {
+        if (rehearsing.get() == null) hookRegistry.invokeHooks(type, entity, request);
+    }
+
     private void recordMetric(String entityName, String operation) {
-        if (metricsCollector != null) metricsCollector.recordOperation(entityName, operation);
+        if (metricsCollector != null && rehearsing.get() == null) metricsCollector.recordOperation(entityName, operation);
     }
 
     private void recordMetric(String entityName, String operation, String entityId) {
@@ -311,12 +339,12 @@ public class GenericCrudService {
         fillAuditFields(instance, true);
 
         HttpServletRequest request = getCurrentRequest();
-        hookRegistry.invokeHooks(FlashBeforeCreate.class, instance, request);
+        runHooks(FlashBeforeCreate.class, instance, request);
 
         entityManager.persist(instance);
         entityManager.flush();
 
-        hookRegistry.invokeHooks(FlashAfterCreate.class, instance, request);
+        runHooks(FlashAfterCreate.class, instance, request);
 
         updateCounters(meta, instance, true);
         auditService.logCreate(meta, instance);
@@ -376,12 +404,12 @@ public class GenericCrudService {
         fillAuditFields(instance, false);
 
         HttpServletRequest request = getCurrentRequest();
-        hookRegistry.invokeHooks(FlashBeforeUpdate.class, instance, request);
+        runHooks(FlashBeforeUpdate.class, instance, request);
 
         Object merged = entityManager.merge(instance);
         entityManager.flush();
 
-        hookRegistry.invokeHooks(FlashAfterUpdate.class, merged, request);
+        runHooks(FlashAfterUpdate.class, merged, request);
         if (counted) counterRegistry.onSourceUpdated(meta.entityClass(), merged, countedTargets);
 
         if (meta.auditTrackFields()) {
@@ -405,14 +433,14 @@ public class GenericCrudService {
         if (meta.softDelete() && softDeleteHandler.isDeleted(meta, instance)) return false;
 
         HttpServletRequest request = getCurrentRequest();
-        hookRegistry.invokeHooks(FlashBeforeDelete.class, instance, request);
+        runHooks(FlashBeforeDelete.class, instance, request);
 
         if (meta.softDelete()) {
             Object realId = extractPrimaryKey(meta, instance);
             boolean deleted = softDeleteHandler.softDelete(meta, realId);
             if (deleted) {
                 auditService.logDelete(meta, instance);
-                hookRegistry.invokeHooks(FlashAfterDelete.class, instance, request);
+                runHooks(FlashAfterDelete.class, instance, request);
                 updateCounters(meta, instance, false);
                 publish(meta, "DELETE", instance);
                 recordMetric(meta.entityName(), "DELETE");
@@ -424,7 +452,7 @@ public class GenericCrudService {
         entityManager.remove(instance);
         entityManager.flush();
 
-        hookRegistry.invokeHooks(FlashAfterDelete.class, instance, request);
+        runHooks(FlashAfterDelete.class, instance, request);
 
         updateCounters(meta, instance, false);
         publish(meta, "DELETE", instance);
@@ -617,7 +645,7 @@ public class GenericCrudService {
                             predicates.add(TenantContext.get() == null ? cb.disjunction()
                                     : cb.equal(join.get(target.tenantField()), TenantContext.get()));
                         }
-                        Predicate scope = target == null ? null : tenantHandler.scopePredicate(cb, join, target);
+                        Predicate scope = target == null ? null : tenantHandler.visiblePredicate(cb, join, target);
                         if (scope != null) predicates.add(scope);
                     }
 
@@ -685,6 +713,35 @@ public class GenericCrudService {
         return text.toLowerCase().replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
+    /** A misspelled filter would answer with everything: the client must know. */
+    public void requireKnownFilters(EntityMetadata meta, Set<String> keys) {
+        for (String key : keys) {
+            if (!"deleted".equals(key) && !"search".equals(key) && !isKnownFilter(meta, parseFilterKey(key).fieldName)) {
+                throw new FlashApiException(ErrorCode.UNKNOWN_FILTER, String.join(", ", filterNames(meta))).on(key);
+            }
+        }
+    }
+
+    private boolean isKnownFilter(EntityMetadata meta, String name) {
+        int dot = name.indexOf('.');
+        if (dot < 0) {
+            FieldMetadata field = meta.fieldsByName().get(name);
+            return field != null && field.isVisibleInResponse();
+        }
+        RelationMetadata relation = meta.relationsByName().get(name.substring(0, dot));
+        String target = name.substring(dot + 1);
+        // past one level, the query says why it refuses
+        return relation != null && (target.contains(".") || inferFieldType(relation.targetEntity(), target) != null);
+    }
+
+    /** What a list can be filtered by, besides the attributes of its relations. */
+    public static SortedSet<String> filterNames(EntityMetadata meta) {
+        SortedSet<String> names = new TreeSet<>();
+        meta.visibleFields().forEach(field -> names.add(field.name()));
+        meta.manyToOneDescriptors().forEach(to -> names.add(to.relationField().getName() + ".id"));
+        return names;
+    }
+
     private ParsedFilter parseFilterKey(String key) {
         int dot = key.lastIndexOf('.');
         if (dot > 0 && dot < key.length() - 1) {
@@ -699,6 +756,10 @@ public class GenericCrudService {
     private static final Set<String> OPERATORS = Set.of(
             "eq", "neq", "gt", "gte", "lt", "lte",
             "contains", "startswith", "endswith", "isnull", "in");
+
+    public static SortedSet<String> filterOperators() {
+        return new TreeSet<>(OPERATORS);
+    }
 
     private static final Set<String> TEXT_OPERATORS = Set.of("contains", "startswith", "endswith");
 

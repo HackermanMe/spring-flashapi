@@ -43,6 +43,7 @@ This generates: `GET/POST /products`, `GET/PUT/DELETE /products/{id}`
 | `webhook` | boolean | `false` | Enable webhook notifications |
 | `webhookEvents` | String[] | `{"CREATE","UPDATE","DELETE"}` | Webhook events to fire. Only used if `webhook=true` |
 | `maxRecords` | long | `0` | Max records allowed, 0 = unlimited |
+| `mcp` | String[] | `{"LIST","READ","CREATE","UPDATE","DELETE"}` | What AI agents may do, once `flashapi.mcp.enabled=true`; `{}` hides the entity from them ([details](mcp.md)) |
 
 > All entities are automatically documented in the [OpenAPI spec](openapi.md) served at `/api/docs`.
 
@@ -140,6 +141,9 @@ public class Article { ... }
 | `update` | String[] | `{}` | Required for PUT (overrides write) |
 | `delete` | String[] | `{}` | Required for DELETE (overrides write) |
 | `list` | String[] | `{}` | Required for GET collection (overrides read) |
+| `ownerField` | String | `""` | Field naming the owner: only they can update and delete |
+| `ownerAdminRoles` | String[] | `{}` | Roles that are not limited to their own records |
+| `ownerReads` | boolean | `false` | The owner rule also applies to reads: each user only sees their own records ([details](security.md#owner-based-access-control)) |
 
 Resolution priority: specific operation > write/read group > roles > "authenticated".
 

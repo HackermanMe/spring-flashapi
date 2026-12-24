@@ -1,0 +1,57 @@
+{
+  "about": "What every FlashAPI server answers and what the client sends. The same file is in spring-flashapi (src/test/resources/contract), flashapi (tests/contract) and flashapi-client (src/contract): change it in the three.",
+  "records": [
+    {"name": "Desk", "price": 120.5, "stock": 3, "active": true, "note": "100% oak"},
+    {"name": "Lamp", "price": 20, "stock": 0, "active": false, "note": null},
+    {"name": "Desk lamp", "price": 35, "stock": 12, "active": true, "note": "a_b"},
+    {"name": "Chair", "price": 60, "stock": 7, "active": true, "note": "Oak"},
+    {"name": "Shelf", "price": 60, "stock": 1, "active": false, "note": "pine"}
+  ],
+  "lists": [
+    {"title": "everything", "options": {}, "query": {}, "names": ["Desk", "Lamp", "Desk lamp", "Chair", "Shelf"], "total": 5},
+    {"title": "eq", "options": {"filters": {"name": {"eq": "Desk"}}}, "query": {"name.eq": "Desk"}, "names": ["Desk"], "total": 1},
+    {"title": "eq on a boolean", "options": {"filters": {"active": {"eq": false}}}, "query": {"active.eq": "false"}, "names": ["Lamp", "Shelf"], "total": 2},
+    {"title": "neq", "options": {"filters": {"price": {"neq": 60}}}, "query": {"price.neq": "60"}, "names": ["Desk", "Lamp", "Desk lamp"], "total": 3},
+    {"title": "neq leaves out the empty values", "options": {"filters": {"note": {"neq": "pine"}}}, "query": {"note.neq": "pine"}, "names": ["Desk", "Desk lamp", "Chair"], "total": 3},
+    {"title": "two operators on one field", "options": {"filters": {"price": {"gte": 35, "lt": 120.5}}}, "query": {"price.gte": "35", "price.lt": "120.5"}, "names": ["Desk lamp", "Chair", "Shelf"], "total": 3},
+    {"title": "gt and lte", "options": {"filters": {"stock": {"gt": 1, "lte": 7}}}, "query": {"stock.gt": "1", "stock.lte": "7"}, "names": ["Desk", "Chair"], "total": 2},
+    {"title": "two fields must both match", "options": {"filters": {"price": {"eq": 60}, "active": {"eq": true}}}, "query": {"price.eq": "60", "active.eq": "true"}, "names": ["Chair"], "total": 1},
+    {"title": "contains ignores case", "options": {"filters": {"name": {"contains": "LAMP"}}}, "query": {"name.contains": "LAMP"}, "names": ["Lamp", "Desk lamp"], "total": 2},
+    {"title": "startswith", "options": {"filters": {"name": {"startswith": "desk"}}}, "query": {"name.startswith": "desk"}, "names": ["Desk", "Desk lamp"], "total": 2},
+    {"title": "endswith", "options": {"filters": {"name": {"endswith": "f"}}}, "query": {"name.endswith": "f"}, "names": ["Shelf"], "total": 1},
+    {"title": "a percent sign is a character", "options": {"filters": {"note": {"contains": "%"}}}, "query": {"note.contains": "%"}, "names": ["Desk"], "total": 1},
+    {"title": "an underscore is a character", "options": {"filters": {"note": {"contains": "_"}}}, "query": {"note.contains": "_"}, "names": ["Desk lamp"], "total": 1},
+    {"title": "in", "options": {"filters": {"name": {"in": ["Desk", "Chair"]}}}, "query": {"name.in": "Desk,Chair"}, "names": ["Desk", "Chair"], "total": 2},
+    {"title": "in with numbers", "options": {"filters": {"stock": {"in": [0, 1]}}}, "query": {"stock.in": "0,1"}, "names": ["Lamp", "Shelf"], "total": 2},
+    {"title": "isnull", "options": {"filters": {"note": {"isnull": true}}}, "query": {"note.isnull": "true"}, "names": ["Lamp"], "total": 1},
+    {"title": "isnull false", "options": {"filters": {"note": {"isnull": false}}}, "query": {"note.isnull": "false"}, "names": ["Desk", "Desk lamp", "Chair", "Shelf"], "total": 4},
+    {"title": "search ignores case and looks at every text", "options": {"search": "oak"}, "query": {"search": "oak"}, "names": ["Desk", "Chair"], "total": 2},
+    {"title": "sort", "options": {"sort": "stock,desc"}, "query": {"sort": "stock,desc"}, "names": ["Desk lamp", "Chair", "Desk", "Shelf", "Lamp"], "total": 5},
+    {"title": "a page", "options": {"page": 1, "size": 2, "sort": "name,asc"}, "query": {"page": "1", "size": "2", "sort": "name,asc"}, "names": ["Desk lamp", "Lamp"], "total": 5},
+    {"title": "past the last page", "options": {"page": 9, "size": 2}, "query": {"page": "9", "size": "2"}, "names": [], "total": 5}
+  ],
+  "refused": [
+    {"title": "unknown filter", "query": {"nam": "Desk"}, "status": 400, "code": "UNKNOWN_FILTER"},
+    {"title": "unknown operator", "query": {"name.like": "Desk"}, "status": 400, "code": "UNKNOWN_FILTER"},
+    {"title": "unknown sort", "query": {"sort": "nam,asc"}, "status": 400, "code": "UNSUPPORTED_SORT"},
+    {"title": "a filter that is not a number", "query": {"stock.gt": "many"}, "status": 400, "code": "INVALID_NUMBER"},
+    {"title": "unknown record", "id": 999999, "query": {}, "status": 404, "code": "NOT_FOUND"}
+  ],
+  "tools": [
+    {"title": "list", "name": "list_gadgets", "arguments": {"filters": {"price.lt": 50, "active": true}, "fields": ["name"]}, "isError": false, "answer": {"meta": {"page": 0, "size": 20, "totalElements": 1, "totalPages": 1}}},
+    {"title": "a wrong filter", "name": "list_gadgets", "arguments": {"filters": {"nam": "Desk"}}, "isError": true, "answer": {"code": "UNKNOWN_FILTER"}},
+    {"title": "a wrong field", "name": "create_gadget", "arguments": {"data": {"nam": "Desk"}}, "isError": true, "answer": {"code": "VALIDATION_FAILED"}},
+    {"title": "a wrong type", "name": "create_gadget", "arguments": {"data": {"name": "Desk", "stock": "many"}}, "isError": true, "answer": {"code": "VALIDATION_FAILED"}},
+    {"title": "a dry run of a change", "name": "update_gadget", "arguments": {"id": "$Desk", "data": {"stock": 4, "active": true}, "dry_run": true}, "isError": false, "answer": {"dry_run": true, "changes": {"stock": {"from": 3, "to": 4}}}},
+    {"title": "a dry run of a delete", "name": "delete_gadget", "arguments": {"id": "$Lamp", "dry_run": true}, "isError": false, "answer": {"dry_run": true}},
+    {"title": "a delete waits for a person", "name": "delete_gadget", "arguments": {"id": "$Lamp"}, "isError": false, "answer": {"status": "approval_required"}},
+    {"title": "unknown record", "name": "get_gadget", "arguments": {"id": 999999}, "isError": true, "answer": {"code": "NOT_FOUND"}}
+  ],
+  "toolNames": ["create_gadget", "delete_gadget", "gadget_history", "get_gadget", "list_gadgets", "update_gadget"],
+  "entity": {
+    "schema": "Gadget",
+    "key": "id",
+    "operations": ["list", "read", "create", "update", "delete"],
+    "filters": ["active", "id", "name", "note", "price", "stock"]
+  }
+}

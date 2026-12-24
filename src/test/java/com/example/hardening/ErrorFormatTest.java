@@ -136,7 +136,7 @@ class ErrorFormatTest {
         mvc.perform(get("/api/parcels?sentOn.gte=yesterday")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_DATE"))
                 .andExpect(jsonPath("$.details[0].field").value("sentOn"));
-        mvc.perform(get("/api/parcels?size_=1&weight=heavy")).andExpect(status().isBadRequest())
+        mvc.perform(get("/api/parcels?weight=heavy")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_NUMBER"));
         mvc.perform(get("/api/parcels/abc")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_NUMBER"));

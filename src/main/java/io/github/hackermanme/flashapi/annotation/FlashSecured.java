@@ -86,4 +86,10 @@ public @interface FlashSecured {
      * regardless of ownership.
      */
     String[] ownerAdminRoles() default {};
+
+    /**
+     * Restricts the reads as well: each user only sees their own records, in lists, exports, relations,
+     * history and events. The others do not exist for them (404). Needs {@link #ownerField()}.
+     */
+    boolean ownerReads() default false;
 }

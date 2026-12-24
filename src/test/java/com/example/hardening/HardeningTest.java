@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 
@@ -127,18 +128,18 @@ class HardeningTest {
         jdbc.update("UPDATE account SET api_token = 'tok-123' WHERE id = ?", account);
         create("/api/teams", "{\"name\":\"t-hidden\",\"accountId\":" + account + "}", null, null);
 
-        // an ignored filter leaves the row in the result: the response must not depend on the secret
-        mvc.perform(get("/api/accounts?login=carol&password.startswith=zzz"))
-                .andExpect(jsonPath("$.meta.totalElements").value(1));
-        mvc.perform(get("/api/accounts?login=carol&apiToken=nope"))
-                .andExpect(jsonPath("$.meta.totalElements").value(1));
+        // right or wrong, the answer must not depend on the secret
+        for (String filter : List.of("password.startswith=zzz", "apiToken=tok-123", "apiToken=nope")) {
+            mvc.perform(get("/api/accounts?login=carol&" + filter)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("UNKNOWN_FILTER"));
+        }
         mvc.perform(get("/api/accounts?search=hunter2"))
                 .andExpect(jsonPath("$.meta.totalElements").value(0));
         mvc.perform(get("/api/accounts?search=tok-123"))
                 .andExpect(jsonPath("$.meta.totalElements").value(0));
         mvc.perform(get("/api/accounts?sort=password")).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/teams?name=t-hidden&account.password.startswith=zzz"))
-                .andExpect(jsonPath("$.meta.totalElements").value(1));
+        mvc.perform(get("/api/teams?name=t-hidden&account.password.startswith=zzz")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("UNKNOWN_FILTER"));
     }
 
     // ---- relations ----
@@ -151,8 +152,10 @@ class HardeningTest {
         mvc.perform(get("/api/teams/" + team + "?expand=payroll"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.payroll").doesNotExist());
-        mvc.perform(get("/api/teams?name=t-pay&payroll.amount.startswith=zzz"))
-                .andExpect(jsonPath("$.meta.totalElements").value(1));
+        for (String amount : List.of("zzz", "9000")) {
+            mvc.perform(get("/api/teams?name=t-pay&payroll.amount.startswith=" + amount))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("UNSUPPORTED_FILTER"));
+        }
         mvc.perform(get("/api/teams/" + team + "?expand=payroll").with(BOSS))
                 .andExpect(jsonPath("$.data.payroll.amount").value("9000"));
     }

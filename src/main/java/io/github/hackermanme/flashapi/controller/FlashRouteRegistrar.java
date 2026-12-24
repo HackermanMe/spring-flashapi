@@ -5,11 +5,15 @@ import io.github.hackermanme.flashapi.cache.FlashCacheManager;
 import io.github.hackermanme.flashapi.dataimport.ImportDataset;
 import io.github.hackermanme.flashapi.dataimport.ImportHandler;
 import io.github.hackermanme.flashapi.export.ExportHandler;
+import io.github.hackermanme.flashapi.autoconfigure.FlashProperties.McpProperties;
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.guard.FeatureGuardHandler;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
+import io.github.hackermanme.flashapi.security.ApprovalPolicy;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
+import io.github.hackermanme.flashapi.service.FlashCrudOperations;
 import io.github.hackermanme.flashapi.service.FlashWriteOperations;
 import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.service.ServiceResolver;
@@ -19,6 +23,8 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -49,6 +55,7 @@ public final class FlashRouteRegistrar {
     private final String basePath;
     private final int defaultPageSize;
     private final int maxPageSize;
+    private final boolean strictFilters;
     private final Set<String> existingMappings;
 
     public FlashRouteRegistrar(RequestMappingHandlerMapping handlerMapping,
@@ -62,7 +69,8 @@ public final class FlashRouteRegistrar {
                                ImportHandler importHandler,
                                RequestGate gate,
                                FeatureGuardHandler featureGuardHandler,
-                               String basePath, int defaultPageSize, int maxPageSize) {
+                               String basePath, int defaultPageSize, int maxPageSize,
+                               boolean strictFilters) {
         this.handlerMapping = handlerMapping;
         this.crudService = crudService;
         this.serviceResolver = serviceResolver;
@@ -77,17 +85,23 @@ public final class FlashRouteRegistrar {
         this.basePath = normalizePath(basePath);
         this.defaultPageSize = defaultPageSize;
         this.maxPageSize = maxPageSize;
+        this.strictFilters = strictFilters;
         this.existingMappings = snapshotExistingMappings();
     }
 
     /** @return the controller of each entity */
     public Map<Class<?>, FlashController> registerAll(List<EntityMetadata> entities) {
-        Map<Class<?>, FlashController> controllers = new HashMap<>();
+        Map<Class<?>, FlashController> controllers = new java.util.LinkedHashMap<>();
         for (EntityMetadata meta : entities) {
             FlashWriteOperations<Object, Object> custom = serviceResolver.resolve(meta);
+            if (meta.ownerReads() && custom instanceof FlashCrudOperations<?, ?>) {
+                throw new IllegalStateException("FlashAPI: " + meta.entityName() + " has ownerReads=true, but "
+                        + custom.getClass().getSimpleName() + " reads the records itself. Implement FlashWriteOperations "
+                        + "to keep the generated reads, or filter by owner there and remove ownerReads");
+            }
             FlashController controller = new FlashController(
                     meta, crudService, custom, exportHandler, bulkHandler, relationExpander, cacheManager,
-                    securityEvaluator, defaultPageSize, maxPageSize);
+                    securityEvaluator, defaultPageSize, maxPageSize, strictFilters);
             registerEntity(meta, controller);
             controllers.put(meta.entityClass(), controller);
         }
@@ -118,6 +132,61 @@ public final class FlashRouteRegistrar {
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException("FlashAPI internal error: missing handler method", e);
         }
+    }
+
+    /** @param policy null for the default: the user the agent works for confirms */
+    public void registerMcp(Collection<FlashController> controllers, McpProperties options, ErrorMessages errors,
+                            Map<String, String> serverInfo, ApprovalPolicy policy) {
+        if (options.hasSecret() && options.getSecret().length() < 32) {
+            throw new IllegalStateException("FlashAPI: flashapi.mcp.secret needs at least 32 characters");
+        }
+        Set<CrudOperation> approve = options.getApprove().stream()
+                .map(operation -> CrudOperation.valueOf(operation.trim().toUpperCase(java.util.Locale.ROOT)))
+                .collect(Collectors.toSet());
+        if (!Set.of(CrudOperation.UPDATE, CrudOperation.DELETE).containsAll(approve)) {
+            throw new IllegalStateException("FlashAPI: flashapi.mcp.approve accepts update and delete");
+        }
+        List<McpTools.Tool> tools = new ArrayList<>();
+        for (FlashController controller : controllers) {
+            EntityMetadata meta = controller.getMetadata();
+            Set<CrudOperation> offered = new HashSet<>(meta.agentOperations());
+            if (!options.hasSecret()) offered.removeAll(approve); // nobody could approve them
+            tools.addAll(new McpTools(controller, featureGuardHandler, errors, approve, defaultPageSize, maxPageSize)
+                    .build(offered, operation -> isGenerated(meta, operation)));
+        }
+        if (!options.hasSecret() && !approve.isEmpty()) {
+            log.warn("FlashAPI: AI agents are not offered {}, which needs an approval: set flashapi.mcp.secret", approve);
+        }
+        var endpoint = new McpEndpoint(tools, gate, securityEvaluator, errors, options, serverInfo, policy);
+        var request = jakarta.servlet.http.HttpServletRequest.class;
+        var response = jakarta.servlet.http.HttpServletResponse.class;
+        try {
+            handlerMapping.registerMapping(RequestMappingInfo.paths(basePath + "/mcp").methods(RequestMethod.POST).build(),
+                    endpoint, McpEndpoint.class.getMethod("handle", request, response));
+            registerGet(basePath + "/mcp/approvals", endpoint, McpEndpoint.class.getMethod("showApproval", request));
+            handlerMapping.registerMapping(
+                    RequestMappingInfo.paths(basePath + "/mcp/approvals").methods(RequestMethod.POST).build(),
+                    endpoint, McpEndpoint.class.getMethod("approve", request, response));
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("FlashAPI internal error: missing handler method", e);
+        }
+        log.info("FlashAPI: MCP server at {}/mcp with {} tools", basePath, tools.size());
+    }
+
+    /** False when the application answers this route itself: its rules are not ours to skip. */
+    private boolean isGenerated(EntityMetadata meta, String operation) {
+        String collection = basePath + "/" + meta.path();
+        String item = collection + "/{id}";
+        return !switch (operation) {
+            case "list" -> isAlreadyMapped(collection, RequestMethod.GET);
+            case "create" -> isAlreadyMapped(collection, RequestMethod.POST);
+            case "getById" -> isAlreadyMapped(item, RequestMethod.GET);
+            case "update" -> isAlreadyMapped(item, RequestMethod.PUT);
+            case "delete" -> isAlreadyMapped(item, RequestMethod.DELETE);
+            case "restore" -> isAlreadyMapped(item + "/restore", RequestMethod.POST);
+            case "history" -> isAlreadyMapped(item + "/history", RequestMethod.GET);
+            default -> throw new IllegalStateException("Unknown operation: " + operation);
+        };
     }
 
     public void registerExports(ExportEndpoint endpoint) {

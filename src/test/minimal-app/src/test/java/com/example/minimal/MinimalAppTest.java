@@ -86,6 +86,26 @@ class MinimalAppTest {
         assertThat(send("GET", "/api/authors/" + author, null).body()).contains("Herbert");
     }
 
+    @Test
+    void anAgentWorksWithoutAnyOptionalDependency() throws Exception {
+        String author = "{\"name\":\"create_author\",\"arguments\":{\"data\":{\"name\":\"Le Guin\"}}}";
+        assertThat(call(author)).contains("Le Guin", "\"isError\":false");
+        String id = send("GET", "/api/authors?name=Le%20Guin", null).body().replaceAll("(?s).*\"id\":(\\d+).*", "$1");
+
+        String asked = call("{\"name\":\"delete_author\",\"arguments\":{\"id\":" + id + "}}");
+        assertThat(asked).contains("approval_required");
+        String token = asked.replaceAll("(?s).*approvals\\?token=([^\"\\\\]+).*", "$1");
+        assertThat(send("GET", "/api/mcp/approvals?token=" + token, null).body()).contains("delete_author");
+
+        var approved = send("POST", "/api/mcp/approvals", "{\"token\":\"" + token + "\"}");
+        assertThat(approved.statusCode()).as(approved.body()).isEqualTo(200);
+        assertThat(send("GET", "/api/authors/" + id, null).statusCode()).isEqualTo(404);
+    }
+
+    private String call(String params) throws Exception {
+        return send("POST", "/api/mcp", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":" + params + "}").body();
+    }
+
     private HttpResponse<String> send(String method, String path, String body) throws Exception {
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url + path))
                 .header("Content-Type", "application/json")

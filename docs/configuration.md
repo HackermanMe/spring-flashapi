@@ -75,6 +75,7 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.base-path` | String | `/api` | URL prefix for all generated endpoints |
 | `flashapi.default-page-size` | int | `20` | Default number of items per page |
 | `flashapi.max-page-size` | int | `100` | Maximum allowed page size (caps the `?size=` param) |
+| `flashapi.strict-filters` | boolean | `true` | Answer 400 to a filter that does not exist, instead of ignoring it and returning too many records |
 | `flashapi.correlation-header` | String | `X-Correlation-Id` | Header carrying the correlation id, empty to switch it off (see observability.md) |
 | `flashapi.websocket.allowed-origins` | List | empty | Origins allowed to open the WebSocket (empty: same origin only) |
 | `flashapi.health.enabled` | boolean | `false` | Expose `/health` (liveness) and `/ready` (readiness, checks the database) |
@@ -84,6 +85,19 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.tenant.issuer-pattern` | String | | Regex with a `tenant` group, for `issuer` |
 | `flashapi.scope.claim` | String | `data_scopes` | Token claim listing the allowed `scopeField` values |
 | `flashapi.permissions.cache-seconds` | int | `30` | How long a `PermissionResolver` answer is reused (see security.md) |
+
+### AI agents
+
+See [mcp.md](mcp.md).
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `flashapi.mcp.enabled` | boolean | `false` | Serve the entities to AI agents at `/api/mcp` |
+| `flashapi.mcp.secret` | String | | Signs what waits for an approval, at least 32 characters. Without it, such operations are not offered |
+| `flashapi.mcp.approve` | List | `delete` | Operations a person must confirm: `delete`, `update`, or empty |
+| `flashapi.mcp.ttl-seconds` | int | `900` | Time to confirm |
+| `flashapi.mcp.public-url` | String | | Address of the API as people reach it, behind a proxy |
+| `flashapi.mcp.allowed-origins` | List | empty | Other sites whose pages may call it |
 
 ### Several instances
 
@@ -114,6 +128,7 @@ Everything below is on unless stated otherwise. Switching a feature off removes 
 | `flashapi.dashboard.enabled` | `false` | |
 | `flashapi.idempotency.enabled` | `false` | |
 | `flashapi.health.enabled` | `false` | |
+| `flashapi.mcp.enabled` | `false` | `mcp` (`{}` hides the entity from agents) |
 | `flashapi.endpoints-only` | `false` | Generate write endpoints only for entities with a `@FlashService` (see custom-service.md) |
 
 `flashapi.crud.enabled=false` exposes no entity at all: OpenAPI, dashboard and entity events go with it.

@@ -135,6 +135,30 @@ class WebSocketHardeningTest {
     }
 
     @Test
+    void eventsOfAnOwnedRecordOnlyReachItsOwnerAndTheAdmins() throws Exception {
+        String login = "Basic " + Base64.getEncoder().encodeToString("alice:pw".getBytes());
+        WebSocketHttpHeaders owner = new WebSocketHttpHeaders();
+        owner.add("Authorization", login);
+        WebSocketHttpHeaders other = new WebSocketHttpHeaders();
+        other.add("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:pw".getBytes()));
+        WebSocketHttpHeaders admin = new WebSocketHttpHeaders();
+        admin.add("Authorization", BOSS);
+        List<String> alice = subscribe(owner);
+        List<String> bob = subscribe(other);
+        List<String> boss = subscribe(admin);
+        List<String> anonymous = subscribe(new WebSocketHttpHeaders());
+        Thread.sleep(300);
+
+        post("/api/diaries", "{\"title\":\"ws-diary\"}", "Authorization", login);
+        Thread.sleep(700);
+
+        assertThat(alice).anyMatch(m -> m.contains("ws-diary"));
+        assertThat(boss).anyMatch(m -> m.contains("ws-diary"));
+        assertThat(bob).noneMatch(m -> m.contains("ws-diary"));
+        assertThat(anonymous).noneMatch(m -> m.contains("ws-diary"));
+    }
+
+    @Test
     void theBroadcastersOfTheApplicationHearAboutEventsToo() throws Exception {
         post("/api/visits", "{\"label\":\"heard\"}", "X-Site", "east");
 

@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Keeps each request inside its data partition: the tenant, then the data scope within it.
+ * Keeps each request inside its data partition: the tenant, then the data scope and the owner within it.
  * Filters queries, fills in new records and verifies existing ones.
  */
 public final class TenantHandler {
@@ -28,12 +28,51 @@ public final class TenantHandler {
         String currentTenant = TenantContext.get();
         Predicate tenant = tenantField == null || currentTenant == null
                 ? null : cb.equal(root.get(tenantField), currentTenant);
-        Predicate scope = scopePredicate(cb, root, meta);
+        Predicate scope = visiblePredicate(cb, root, meta);
         if (tenant == null) return scope;
         return scope == null ? tenant : cb.and(tenant, scope);
     }
 
-    public Predicate scopePredicate(CriteriaBuilder cb, From<?, ?> from, EntityMetadata meta) {
+    /** The data scope and the owner, null when the caller sees everything. */
+    public Predicate visiblePredicate(CriteriaBuilder cb, From<?, ?> from, EntityMetadata meta) {
+        Predicate scope = scopePredicate(cb, from, meta);
+        if (!restrictedToOwner(meta, OwnerContext.get())) return scope;
+        Predicate owner = ownerPredicate(cb, from, meta, OwnerContext.get().identifier());
+        return scope == null ? owner : cb.and(scope, owner);
+    }
+
+    /** Whether this reader only sees their own records. */
+    public static boolean restrictedToOwner(EntityMetadata meta, OwnerContext.Reader reader) {
+        return meta.ownerReads() && reader != null && !reader.holdsOneOf(meta.ownerAdminRoles());
+    }
+
+    private static Predicate ownerPredicate(CriteriaBuilder cb, From<?, ?> from, EntityMetadata meta, String reader) {
+        Path<Object> path = from.get(meta.ownerFieldName());
+        if (meta.ownerFieldIsRelation()) path = path.get(idAttribute(meta.ownerJavaField().getType()));
+        Object identifier = reader == null ? null : convert(reader, path.getJavaType());
+        return identifier == null ? cb.disjunction() : cb.equal(path, identifier);
+    }
+
+    private static String idAttribute(Class<?> entity) {
+        for (Class<?> type = entity; type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.isAnnotationPresent(jakarta.persistence.Id.class)) return field.getName();
+            }
+        }
+        throw new IllegalStateException("FlashAPI: " + entity.getName() + " has no @Id attribute");
+    }
+
+    /** The identifier of the owner of a record, null when it has none. Never loads the owner. */
+    public Object ownerOf(EntityMetadata meta, Object entity) {
+        Object owner = fieldValue(entity, meta.ownerFieldName());
+        if (owner == null || !meta.ownerFieldIsRelation()) return owner;
+        if (owner instanceof org.hibernate.proxy.HibernateProxy proxy) {
+            return proxy.getHibernateLazyInitializer().getIdentifier();
+        }
+        return fieldValue(owner, idAttribute(owner.getClass()));
+    }
+
+    private Predicate scopePredicate(CriteriaBuilder cb, From<?, ?> from, EntityMetadata meta) {
         Scopes scopes = ScopeContext.get();
         if (meta.scopeField() == null || scopes == null || scopes.unrestricted()) return null;
         Path<Object> path = from.get(meta.scopeField());
@@ -73,6 +112,11 @@ public final class TenantHandler {
         if (meta.tenantField() != null && currentTenant != null
                 && !currentTenant.equals(fieldValue(entity, meta.tenantField()))) {
             return false;
+        }
+        OwnerContext.Reader reader = OwnerContext.get();
+        if (restrictedToOwner(meta, reader)) {
+            Object owner = ownerOf(meta, entity);
+            if (owner == null || !owner.toString().equals(reader.identifier())) return false;
         }
         Scopes scopes = ScopeContext.get();
         return meta.scopeField() == null || scopes == null || scopes.allows(fieldValue(entity, meta.scopeField()));

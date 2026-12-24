@@ -87,7 +87,7 @@ public class AuditService {
                 .correlationId(Correlation.current())
                 .toDeliver(toDeliver);
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
-            String userAgent = attributes.getRequest().getHeader("User-Agent");
+            String userAgent = AuditOrigin.of(attributes.getRequest().getHeader("User-Agent"));
             entry.ip(attributes.getRequest().getRemoteAddr())
                     .userAgent(userAgent == null || userAgent.length() <= 255 ? userAgent : userAgent.substring(0, 255));
         }

@@ -1,0 +1,128 @@
+package com.example.contract;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import support.WithMockMvc;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.DynamicTest.dynamicTest;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+/** The cases shared with the Python server and the TypeScript client. */
+@SpringBootTest(classes = ContractApp.class, properties = {
+        "spring.datasource.url=jdbc:h2:mem:contract;DB_CLOSE_DELAY=-1",
+        "flashapi.mcp.enabled=true", "flashapi.mcp.secret=a-secret-of-at-least-32-characters!"})
+@WithMockMvc
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class ContractTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Autowired MockMvc mvc;
+    private JsonNode cases;
+    private final Map<String, Long> ids = new HashMap<>();
+
+    @BeforeAll
+    void load() throws Exception {
+        cases = JSON.readTree(getClass().getResourceAsStream("/contract/cases.json"));
+        for (JsonNode record : cases.path("records")) {
+            JsonNode created = send(post("/api/gadgets").contentType(MediaType.APPLICATION_JSON).content(record.toString()), 201);
+            ids.put(record.path("name").asText(), created.at("/data/id").asLong());
+        }
+    }
+
+    private JsonNode send(MockHttpServletRequestBuilder request, int status) throws Exception {
+        var response = mvc.perform(request).andReturn().getResponse();
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
+    }
+
+    private Stream<DynamicTest> each(String group, Check check) {
+        return StreamSupport.stream(cases.path(group).spliterator(), false)
+                .map(one -> dynamicTest(one.path("title").asText(), () -> check.on(one)));
+    }
+
+    private interface Check {
+        void on(JsonNode one) throws Exception;
+    }
+
+    private static MockHttpServletRequestBuilder query(String path, JsonNode one) {
+        MockHttpServletRequestBuilder request = get(path);
+        one.path("query").fields().forEachRemaining(p -> request.queryParam(p.getKey(), p.getValue().asText()));
+        return request;
+    }
+
+    @TestFactory
+    Stream<DynamicTest> lists() {
+        return each("lists", one -> {
+            JsonNode answer = send(query("/api/gadgets", one), 200);
+            List<String> names = new ArrayList<>();
+            answer.path("data").forEach(record -> names.add(record.path("name").asText()));
+            assertThat(JSON.<JsonNode>valueToTree(names)).isEqualTo(one.path("names"));
+            assertThat(answer.at("/meta/totalElements").asInt()).isEqualTo(one.path("total").asInt());
+        });
+    }
+
+    @TestFactory
+    Stream<DynamicTest> refused() {
+        return each("refused", one -> {
+            String path = "/api/gadgets" + (one.has("id") ? "/" + one.path("id").asText() : "");
+            assertThat(send(query(path, one), one.path("status").asInt()).path("code")).isEqualTo(one.path("code"));
+        });
+    }
+
+    @TestFactory
+    Stream<DynamicTest> tools() {
+        return each("tools", one -> {
+            String arguments = one.path("arguments").toString();
+            for (var id : ids.entrySet()) arguments = arguments.replace("\"$" + id.getKey() + "\"", id.getValue().toString());
+            JsonNode result = rpc("tools/call",
+                    "{\"name\":" + one.path("name") + ",\"arguments\":" + arguments + "}");
+            assertThat(result.path("isError")).as(result.toString()).isEqualTo(one.path("isError"));
+            one.path("answer").fields().forEachRemaining(expected ->
+                    assertThat(result.path("structuredContent").path(expected.getKey())).isEqualTo(expected.getValue()));
+        });
+    }
+
+    private JsonNode rpc(String method, String params) throws Exception {
+        return send(post("/api/mcp").contentType(MediaType.APPLICATION_JSON).content(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":" + params + "}"), 200).path("result");
+    }
+
+    @Test
+    void namesOfTheTools() throws Exception {
+        TreeSet<String> names = new TreeSet<>();
+        rpc("tools/list", "{}").path("tools").forEach(tool -> names.add(tool.path("name").asText()));
+        assertThat(JSON.<JsonNode>valueToTree(names)).isEqualTo(cases.path("toolNames"));
+    }
+
+    @Test
+    void descriptionForTheGenerators() throws Exception {
+        JsonNode document = send(get("/api/docs/openapi.json"), 200);
+        JsonNode entity = document.path("x-flashapi").path("entities").path("gadgets");
+        cases.path("entity").fields().forEachRemaining(expected ->
+                assertThat(entity.path(expected.getKey())).isEqualTo(expected.getValue()));
+        JsonNode schema = document.at("/components/schemas/Gadget");
+        assertThat(schema.path("required")).hasSize(6);
+        assertThat(document.path("components").path("schemas").has(entity.path("create").asText())).isTrue();
+    }
+}

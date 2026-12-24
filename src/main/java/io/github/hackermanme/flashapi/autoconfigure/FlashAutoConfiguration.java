@@ -12,6 +12,7 @@ import io.github.hackermanme.flashapi.audit.AuditRelay;
 import io.github.hackermanme.flashapi.audit.AuditSink;
 import io.github.hackermanme.flashapi.audit.HttpAuditSink;
 import io.github.hackermanme.flashapi.controller.AuditEndpoint;
+import io.github.hackermanme.flashapi.controller.FlashController;
 import io.github.hackermanme.flashapi.observability.CorrelationFilter;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.ObjectProvider;
@@ -56,6 +57,7 @@ import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.EntityScanner;
 import io.github.hackermanme.flashapi.relation.RelationExpander;
 import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
+import io.github.hackermanme.flashapi.security.ApprovalPolicy;
 import io.github.hackermanme.flashapi.security.PermissionResolver;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.service.FlashOperations;
@@ -406,7 +408,8 @@ public class FlashAutoConfiguration {
                     + "flashapi.tenant.trust-header=true if a trusted proxy overwrites the '"
                     + properties.getTenant().getHeaderName() + "' header.");
         }
-        RequestPartition partition = new RequestPartition(forgeable ? null : tenantResolver, scopeResolver(entities));
+        RequestPartition partition = new RequestPartition(forgeable ? null : tenantResolver, scopeResolver(entities),
+                entities.stream().anyMatch(EntityMetadata::ownerReads) ? securityEvaluator::currentReader : null);
         RequestGate gate = new RequestGate(partition, securityEvaluator, rateLimiter, multiTenant,
                 context.getBeanProvider(ObservationRegistry.class).getIfAvailable(() -> ObservationRegistry.NOOP),
                 context.getBean(ErrorMessages.class));
@@ -414,9 +417,19 @@ public class FlashAutoConfiguration {
                 handlerMapping, crudService, serviceResolver, exportHandler, bulkHandler,
                 relationExpander, cacheManager, securityEvaluator, context.getBean(ImportHandler.class), gate,
                 featureGuardHandler, properties.getBasePath(),
-                properties.getDefaultPageSize(), properties.getMaxPageSize());
-        context.getBean(FlashRouteInterceptor.class).start(
-                handlerMapping, registrar.registerAll(entities), gate, featureGuardHandler);
+                properties.getDefaultPageSize(), properties.getMaxPageSize(), properties.isStrictFilters());
+        Map<Class<?>, FlashController> controllers = registrar.registerAll(entities);
+        context.getBean(FlashRouteInterceptor.class).start(handlerMapping, controllers, gate, featureGuardHandler);
+
+        if (properties.getMcp().isEnabled()) {
+            if (entities.stream().anyMatch(entity -> "mcp".equals(entity.path()))) {
+                throw new IllegalStateException("FlashAPI: the path 'mcp' is taken by an entity, "
+                        + "flashapi.mcp.enabled needs it. Set another path on this entity.");
+            }
+            registrar.registerMcp(controllers.values(), properties.getMcp(), context.getBean(ErrorMessages.class),
+                    Map.of("name", properties.getOpenapi().getTitle(), "version", properties.getOpenapi().getVersion()),
+                    context.getBeanProvider(ApprovalPolicy.class).getIfAvailable());
+        }
 
         List<ExportDataset<?>> datasets = exportDatasets();
         ExportJobs jobs = context.getBeanProvider(ExportJobs.class).getIfAvailable();
@@ -496,13 +509,21 @@ public class FlashAutoConfiguration {
         if (ClassUtils.isPresent("org.springframework.web.socket.WebSocketSession", getClass().getClassLoader())) {
             WebSocketAccess.grant(broadcasters, entities, context.getBean(SecurityEvaluator.class));
         }
-        context.getBean(GenericCrudService.class).setEventBroadcaster((entity, type, data) -> {
-            for (FlashEventBroadcaster broadcaster : broadcasters) {
-                try {
-                    broadcaster.broadcast(entity, type, data);
-                } catch (RuntimeException e) {
-                    // the change is committed: one failing listener must not hide it from the others
-                    log.error("FlashAPI: {} failed on {} {}", broadcaster.getClass().getSimpleName(), type, entity, e);
+        context.getBean(GenericCrudService.class).setEventBroadcaster(new FlashEventBroadcaster() {
+            @Override
+            public void broadcast(String entity, String type, Map<String, Object> data) {
+                broadcast(entity, type, data, null);
+            }
+
+            @Override
+            public void broadcast(String entity, String type, Map<String, Object> data, String owner) {
+                for (FlashEventBroadcaster broadcaster : broadcasters) {
+                    try {
+                        broadcaster.broadcast(entity, type, data, owner);
+                    } catch (RuntimeException e) {
+                        // the change is committed: one failing listener must not hide it from the others
+                        log.error("FlashAPI: {} failed on {} {}", broadcaster.getClass().getSimpleName(), type, entity, e);
+                    }
                 }
             }
         });

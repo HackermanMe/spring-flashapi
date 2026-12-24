@@ -4,6 +4,7 @@ import io.github.hackermanme.flashapi.cache.FlashCacheManager;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import io.github.hackermanme.flashapi.tenant.OwnerContext;
 import io.github.hackermanme.flashapi.tenant.ScopeContext;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import org.springframework.data.domain.Page;
@@ -93,8 +94,9 @@ public final class FlashOperations {
         // without a tenant the generated queries cover every tenant: right for a job, a leak for a request
         if (RequestContextHolder.getRequestAttributes() != null
                 && (meta.isMultiTenant() && TenantContext.get() == null
-                || meta.isScoped() && ScopeContext.get() == null)) {
-            throw new IllegalStateException("FlashAPI: " + meta.entityName() + " is split by tenant or data scope, and "
+                || meta.isScoped() && ScopeContext.get() == null
+                || meta.ownerReads() && OwnerContext.get() == null)) {
+            throw new IllegalStateException("FlashAPI: " + meta.entityName() + " is split by tenant, data scope or owner, and "
                     + "this request has none. Annotate the controller method with @FlashRoute");
         }
         return meta;

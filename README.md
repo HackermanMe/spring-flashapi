@@ -64,7 +64,7 @@ GET    /api/invoices/{id}/history # Complete audit trail
 GET    /api/invoices/export?format=pdf  # Instant PDF export
 ```
 
-`ownerField` protects writes, not reads: every user of the tenant who may read invoices sees all of them. See [Security](docs/security.md#owner-based-access-control).
+`ownerField` protects writes, not reads: every user of the tenant who may read invoices sees all of them. Add `ownerReads = true` to show each user only their own. See [Security](docs/security.md#owner-based-access-control).
 
 **WebSocket real-time:**
 ```javascript
@@ -123,6 +123,7 @@ Just your domain model with production-grade features built-in.
 | **Rate limiting** | ❌ | ✅ |
 | **Bulk operations** | ❌ | ✅ |
 | **WebSocket real-time** | ❌ | ✅ |
+| **MCP server for AI agents** | ❌ | ✅ |
 | **Webhooks** | ❌ | ✅ |
 | **Full-text search** | ❌ | ✅ |
 | **Field selection** | ❌ | ✅ |
@@ -191,6 +192,8 @@ Get a complete production-ready API instantly:
 - **Webhooks** - `webhook` for real-time event notifications to external systems
 - **Lifecycle hooks** - `@FlashBeforeCreate`, `@FlashAfterUpdate`, etc. for injecting business logic at CRUD events
 - **Spring Security aware** - audit resolves current user automatically
+- **AI agents** - `flashapi.mcp.enabled=true` turns entities into MCP tools with the rights of the user, dry runs, and a person who approves deletes ([details](docs/mcp.md))
+- **Private records** - `ownerReads = true` shows each user only their own
 - **Type-safe IDs** - supports Long, Integer, UUID, String
 
 ## Quick Start
@@ -424,6 +427,7 @@ flashapi.websocket.enabled=true
 | [Search](docs/search.md) | Full-text search across fields |
 | [OpenAPI](docs/openapi.md) | Auto-generated Swagger UI & spec |
 | [Security](docs/security.md) | @FlashSecured role-based authorization |
+| [AI Agents](docs/mcp.md) | MCP server, dry run, approvals |
 | [Current User Field](docs/current-user-field.md) | Auto-inject authenticated user into entities |
 | [Counters](docs/counters.md) | Declarative denormalized counters (`@FlashCounter`) |
 | [Multi-Tenancy](docs/multi-tenancy.md) | Automatic data isolation per tenant |
