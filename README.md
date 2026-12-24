@@ -36,7 +36,7 @@ Every production REST API needs:
 
 ```java
 @Entity
-@FlashEntity(audit = true, tenantField = "tenantId")
+@FlashEntity(audit = true, softDelete = true, tenantField = "tenantId", currentUserField = "author")
 @FlashSecured(ownerField = "author", ownerAdminRoles = "ADMIN")
 public class Invoice {
     @Id @GeneratedValue
@@ -49,19 +49,22 @@ public class Invoice {
     
     private BigDecimal amount;
     private String status;
+    private LocalDateTime deletedAt;  // Soft delete
 }
 ```
 
 **You instantly get:**
 ```bash
 POST   /api/invoices              # Auto-inject author + tenant
-GET    /api/invoices              # Filtered by tenant, only see your own
-GET    /api/invoices/{id}         # 403 if not owner (unless ADMIN)
+GET    /api/invoices              # Every invoice of your tenant
+GET    /api/invoices/{id}         # 404 if it belongs to another tenant
 PUT    /api/invoices/{id}         # Owner or ADMIN only
-DELETE /api/invoices/{id}         # Soft delete with restore
+DELETE /api/invoices/{id}         # Owner or ADMIN only, soft delete with restore
 GET    /api/invoices/{id}/history # Complete audit trail
 GET    /api/invoices/export?format=pdf  # Instant PDF export
 ```
+
+`ownerField` protects writes, not reads: every user of the tenant who may read invoices sees all of them. See [Security](docs/security.md#owner-based-access-control).
 
 **WebSocket real-time:**
 ```javascript

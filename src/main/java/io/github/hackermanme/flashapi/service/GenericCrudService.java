@@ -159,6 +159,8 @@ public class GenericCrudService {
     @Transactional(readOnly = true)
     public Page<Object> list(EntityMetadata meta, Pageable pageable, Map<String, String> filters) {
         long total = count(meta, filters);
+        // JPA counts rows with an int: past it, the cast would come back to the first pages
+        if (pageable.getOffset() > Integer.MAX_VALUE) return new PageImpl<>(List.of(), pageable, total);
         TypedQuery<Object> typed = rowsQuery(meta, filters, pageable.getSort());
         typed.setFirstResult((int) pageable.getOffset());
         typed.setMaxResults(pageable.getPageSize());
@@ -562,11 +564,11 @@ public class GenericCrudService {
 
         // Full-text search across all String fields
         if (searchTerm != null && !searchTerm.isBlank()) {
-            String pattern = "%" + searchTerm.toLowerCase() + "%";
+            String pattern = "%" + literal(searchTerm) + "%";
             List<Predicate> searchPredicates = new ArrayList<>();
             for (FieldMetadata field : meta.fields()) {
                 if (field.type() == String.class && field.isVisibleInResponse()) {
-                    searchPredicates.add(cb.like(cb.lower(root.get(field.name())), pattern));
+                    searchPredicates.add(cb.like(cb.lower(root.get(field.name())), pattern, LIKE_ESCAPE));
                 }
             }
             if (!searchPredicates.isEmpty()) {
@@ -662,9 +664,9 @@ public class GenericCrudService {
             case "gte" -> cb.greaterThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
             case "lt" -> cb.lessThan((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
             case "lte" -> cb.lessThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
-            case "contains" -> cb.like(cb.lower((Path<String>) path), "%" + value.toLowerCase() + "%");
-            case "startswith" -> cb.like(cb.lower((Path<String>) path), value.toLowerCase() + "%");
-            case "endswith" -> cb.like(cb.lower((Path<String>) path), "%" + value.toLowerCase());
+            case "contains" -> cb.like(cb.lower((Path<String>) path), "%" + literal(value) + "%", LIKE_ESCAPE);
+            case "startswith" -> cb.like(cb.lower((Path<String>) path), literal(value) + "%", LIKE_ESCAPE);
+            case "endswith" -> cb.like(cb.lower((Path<String>) path), "%" + literal(value), LIKE_ESCAPE);
             case "isnull" -> "true".equalsIgnoreCase(value) ? cb.isNull(path) : cb.isNotNull(path);
             case "in" -> {
                 String[] parts = value.split(",");
@@ -673,6 +675,14 @@ public class GenericCrudService {
             }
             default -> null;
         };
+    }
+
+    // not a backslash: MySQL and PostgreSQL do not read it the same way in a string
+    private static final char LIKE_ESCAPE = '!';
+
+    /** The text as typed: its "%" and "_" are characters to find, not wildcards. */
+    private static String literal(String text) {
+        return text.toLowerCase().replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     private ParsedFilter parseFilterKey(String key) {
