@@ -93,17 +93,30 @@ public final class WebhookDispatcher {
     }
 
     private void deliver(String url, WebhookEvent payload, String correlationId, Observation origin) {
+        final URI uri;
+        final byte[] body;
+        final String sig;
+        try {
+            uri = URI.create(url);
+            body = mapper.writeValueAsBytes(payload);
+            sig = secret != null ? "sha256=" + signature(body) : null;
+        } catch (Exception e) {
+            log.warn("Webhook error: {} {} → {}: {}",
+                    payload.event(), payload.entity(), url, e.getMessage());
+            if (metricsCollector != null) metricsCollector.recordWebhookFailed();
+            return;
+        }
+
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             try {
-                byte[] body = mapper.writeValueAsBytes(payload);
                 HttpRequest.Builder request = HttpRequest.newBuilder()
-                        .uri(URI.create(url))
+                        .uri(uri)
                         .timeout(timeout)
                         .header("Content-Type", "application/json")
                         .header("X-FlashAPI-Event", payload.event())
                         .header("X-FlashAPI-Entity", payload.entity())
                         .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-                if (secret != null) request.header("X-FlashAPI-Signature", "sha256=" + signature(body));
+                if (sig != null) request.header("X-FlashAPI-Signature", sig);
                 if (correlationId != null) request.header("X-Correlation-Id", correlationId);
 
                 int status = send(request, payload, origin);
