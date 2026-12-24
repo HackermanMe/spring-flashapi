@@ -17,6 +17,8 @@ public class FlashProperties {
     private int maxPageSize = 100;
     /** Refuse unknown filters instead of ignoring them. */
     private boolean strictFilters = true;
+    /** Answers {base-path}/describe: the entities as the caller may use them. */
+    private boolean describe = true;
     private AuditProperties audit = new AuditProperties();
     private SoftDeleteProperties softDelete = new SoftDeleteProperties();
     private ExportProperties export = new ExportProperties();
@@ -52,6 +54,9 @@ public class FlashProperties {
 
     public boolean isStrictFilters() { return strictFilters; }
     public void setStrictFilters(boolean strictFilters) { this.strictFilters = strictFilters; }
+
+    public boolean isDescribe() { return describe; }
+    public void setDescribe(boolean describe) { this.describe = describe; }
 
     public AuditProperties getAudit() { return audit; }
     public void setAudit(AuditProperties audit) { this.audit = audit; }

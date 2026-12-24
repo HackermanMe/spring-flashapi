@@ -147,6 +147,22 @@ class ContractTest {
     }
 
     @Test
+    void descriptionForTheInterfaces() throws Exception {
+        JsonNode expected = cases.path("described");
+        JsonNode entity = send(get("/api/describe"), 200).path("data").path(0);
+        for (String name : List.of("path", "name", "key")) assertThat(entity.path(name)).isEqualTo(expected.path(name));
+        for (int i = 0; i < expected.path("operations").size(); i++) {
+            assertThat(entity.path("operations").path(i)).isEqualTo(expected.path("operations").path(i));
+        }
+        assertThat(entity.path("fields")).hasSameSizeAs(expected.path("fields"));
+        for (int i = 0; i < expected.path("fields").size(); i++) {
+            JsonNode field = entity.path("fields").path(i);
+            expected.path("fields").path(i).fields().forEachRemaining(property ->
+                    assertThat(field.path(property.getKey())).as(field.toString()).isEqualTo(property.getValue()));
+        }
+    }
+
+    @Test
     void descriptionForTheGenerators() throws Exception {
         JsonNode document = send(get("/api/docs/openapi.json"), 200);
         JsonNode entity = document.path("x-flashapi").path("entities").path("gadgets");

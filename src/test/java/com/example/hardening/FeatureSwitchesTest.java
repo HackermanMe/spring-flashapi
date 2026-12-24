@@ -38,7 +38,8 @@ class FeatureSwitchesTest {
             "flashapi.bulk.enabled=false",
             "flashapi.audit.enabled=false",
             "flashapi.rate-limit.enabled=false",
-            "flashapi.cache.enabled=false"
+            "flashapi.cache.enabled=false",
+            "flashapi.describe=false"
     })
     @WithMockMvc
     class EverythingOff {
@@ -50,7 +51,8 @@ class FeatureSwitchesTest {
         void routesOfDisabledFeaturesAreGone() throws Exception {
             assertThat(routes(mapping))
                     .contains("GET /api/notes", "POST /api/notes")
-                    .noneMatch(r -> r.endsWith("/export") || r.endsWith("/bulk") || r.endsWith("/history"));
+                    .noneMatch(r -> r.endsWith("/export") || r.endsWith("/bulk") || r.endsWith("/history")
+                            || r.endsWith("/describe"));
             mvc.perform(get("/api/docs/openapi.json")).andExpect(status().isOk())
                     .andExpect(content().string(containsString("/api/notes")))
                     .andExpect(content().string(not(containsString("/bulk"))))

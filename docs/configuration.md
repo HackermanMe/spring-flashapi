@@ -76,6 +76,7 @@ flashapi.openapi.docs-path=/api/docs
 | `flashapi.default-page-size` | int | `20` | Default number of items per page |
 | `flashapi.max-page-size` | int | `100` | Maximum allowed page size (caps the `?size=` param) |
 | `flashapi.strict-filters` | boolean | `true` | Answer 400 to a filter that does not exist, instead of ignoring it and returning too many records |
+| `flashapi.describe` | boolean | `true` | Serve `{base-path}/describe`, what an interface builds itself from (see [openapi.md](openapi.md#description-for-interfaces)) |
 | `flashapi.correlation-header` | String | `X-Correlation-Id` | Header carrying the correlation id, empty to switch it off (see observability.md) |
 | `flashapi.websocket.allowed-origins` | List | empty | Origins allowed to open the WebSocket (empty: same origin only) |
 | `flashapi.health.enabled` | boolean | `false` | Expose `/health` (liveness) and `/ready` (readiness, checks the database) |

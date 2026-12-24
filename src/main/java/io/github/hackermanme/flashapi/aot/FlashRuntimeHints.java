@@ -6,6 +6,7 @@ import java.util.Map;
 import io.github.hackermanme.flashapi.audit.AuditChain;
 import io.github.hackermanme.flashapi.audit.AuditEntry;
 import io.github.hackermanme.flashapi.controller.AuditEndpoint;
+import io.github.hackermanme.flashapi.controller.DescribeEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
 import io.github.hackermanme.flashapi.controller.FlashBulkEndpointHandler;
@@ -29,7 +30,7 @@ final class FlashRuntimeHints implements RuntimeHintsRegistrar {
     /** Their routes are registered by hand: Spring does not see these classes as controllers. */
     static final List<Class<?>> ENDPOINTS = List.of(FlashEndpointHandler.class, FlashBulkEndpointHandler.class,
             ExportEndpoint.class, ExportJobsEndpoint.class, ImportEndpoint.class, AuditEndpoint.class,
-            McpEndpoint.class,            OpenApiController.class, DashboardController.class);
+            McpEndpoint.class, DescribeEndpoint.class, OpenApiController.class, DashboardController.class);
 
     /** Looked for by name, to know which optional dependencies are there. */
     static final List<String> OPTIONAL = List.of(

@@ -33,6 +33,7 @@ import io.github.hackermanme.flashapi.controller.FlashRouteRegistrar;
 import io.github.hackermanme.flashapi.dashboard.DashboardController;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.exception.FlashExceptionHandler;
+import io.github.hackermanme.flashapi.controller.DescribeEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
 import io.github.hackermanme.flashapi.controller.RequestGate;
@@ -420,6 +421,11 @@ public class FlashAutoConfiguration {
                 properties.getDefaultPageSize(), properties.getMaxPageSize(), properties.isStrictFilters());
         Map<Class<?>, FlashController> controllers = registrar.registerAll(entities);
         context.getBean(FlashRouteInterceptor.class).start(handlerMapping, controllers, gate, featureGuardHandler);
+
+        if (properties.isDescribe() && entities.stream().noneMatch(entity -> "describe".equals(entity.path()))) {
+            registrar.registerDescribe(new DescribeEndpoint(entities, gate, securityEvaluator,
+                    context.containsBean("flashWebSocketHandler")));
+        }
 
         if (properties.getMcp().isEnabled()) {
             if (entities.stream().anyMatch(entity -> "mcp".equals(entity.path()))) {

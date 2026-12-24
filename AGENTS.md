@@ -23,7 +23,7 @@ Java 21, Spring Boot 3.2 and later: code that only compiles on one of the two ve
 | `service/FlashOperations` | The same operations for the code of applications |
 | `security/`, `tenant/` | Who may do what, on which records |
 | `controller/Mcp*` | The MCP server |
-| `openapi/OpenApiGenerator` | `openapi.json` |
+| `openapi/OpenApiGenerator`, `controller/DescribeEndpoint` | `openapi.json`, and `/describe` for the interfaces of the client |
 | `src/test/resources/contract/cases.json` | The cases shared with the other repositories |
 
 ## Rules

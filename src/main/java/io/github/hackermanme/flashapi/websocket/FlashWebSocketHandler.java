@@ -20,7 +20,10 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -114,12 +117,14 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
         Event event;
         String shared;
         try {
+            Map<String, Object> message = new LinkedHashMap<>();
+            message.put("type", eventType);
+            message.put("entity", entity);
+            if (meta != null) message.put("path", meta.path()); // the one of the routes
+            message.put("data", data != null ? data : Map.of());
+            message.put("timestamp", Instant.now().toString());
             event = new Event(instance, entity, meta != null, TenantContext.get(),
-                    scope == null ? null : scope.toString(), owner, mapper.writeValueAsString(Map.of(
-                    "type", eventType,
-                    "entity", entity,
-                    "data", data != null ? data : Map.of(),
-                    "timestamp", Instant.now().toString())));
+                    scope == null ? null : scope.toString(), owner, mapper.writeValueAsString(message));
             shared = relay == null ? null : mapper.writeValueAsString(event);
         } catch (JsonProcessingException e) {
             log.error("FlashAPI WebSocket: failed to serialize event", e);
@@ -157,11 +162,12 @@ public class FlashWebSocketHandler extends TextWebSocketHandler implements Flash
         EntityMetadata meta = entities.get(event.entity());
         // during a deployment, the sender can be ahead: without its rules, nobody may see the event
         if (meta == null && event.known()) return;
-        String topic = "/topic/" + event.entity().toLowerCase();
+        Set<String> topics = new HashSet<>(List.of("/topic/entities", "/topic/" + event.entity().toLowerCase()));
+        if (meta != null) topics.add("/topic/" + meta.path());
         TextMessage message = new TextMessage(event.message());
         for (Client client : clients.values()) {
-            if (client.topics().contains("/topic/entities")) send(client.session(), message, meta, event);
-            if (client.topics().contains(topic)) send(client.session(), message, meta, event);
+            // once, however many of its topics the event belongs to
+            if (!Collections.disjoint(client.topics(), topics)) send(client.session(), message, meta, event);
         }
     }
 

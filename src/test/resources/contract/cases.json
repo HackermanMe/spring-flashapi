@@ -59,6 +59,20 @@
   ],
   "historyAfterAnUpdate": ["UPDATE", "CREATE"],
   "toolNames": ["create_gadget", "delete_gadget", "gadget_history", "get_gadget", "list_gadgets", "update_gadget"],
+  "described": {
+    "path": "gadgets",
+    "name": "Gadget",
+    "key": "id",
+    "operations": ["list", "read", "create", "update", "delete"],
+    "fields": [
+      {"name": "id", "type": "integer", "read": true, "create": false, "update": false, "required": false},
+      {"name": "name", "type": "string", "read": true, "create": true, "update": true, "required": true},
+      {"name": "price", "type": "number", "read": true, "create": true, "update": true, "required": false},
+      {"name": "stock", "type": "integer", "read": true, "create": true, "update": true, "required": false},
+      {"name": "active", "type": "boolean", "read": true, "create": true, "update": true, "required": false},
+      {"name": "note", "type": "string", "read": true, "create": true, "update": true, "required": false}
+    ]
+  },
   "entity": {
     "schema": "Gadget",
     "key": "id",

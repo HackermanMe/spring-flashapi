@@ -134,6 +134,18 @@ public final class FlashRouteRegistrar {
         }
     }
 
+    /** Nothing to do when the application has its own route there. */
+    public void registerDescribe(DescribeEndpoint endpoint) {
+        String path = basePath + "/describe";
+        if (isAlreadyMapped(path, RequestMethod.GET)) return;
+        try {
+            registerGet(path, endpoint,
+                    DescribeEndpoint.class.getMethod("describe", jakarta.servlet.http.HttpServletRequest.class));
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("FlashAPI internal error: missing handler method", e);
+        }
+    }
+
     /** @param policy null for the default: the user the agent works for confirms */
     public void registerMcp(Collection<FlashController> controllers, McpProperties options, ErrorMessages errors,
                             Map<String, String> serverInfo, ApprovalPolicy policy) {

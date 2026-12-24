@@ -60,12 +60,12 @@ final class McpTools {
         this.approve = approve;
         this.defaultPageSize = defaultPageSize;
         this.maxPageSize = maxPageSize;
-        this.creatable = writable(meta.creatableFields());
-        this.updatable = writable(meta.updatableFields());
+        this.creatable = writable(meta, meta.creatableFields());
+        this.updatable = writable(meta, meta.updatableFields());
     }
 
     /** The tenant and the current user are filled in for the caller. */
-    private Map<String, Class<?>> writable(List<FieldMetadata> fields) {
+    static Map<String, Class<?>> writable(EntityMetadata meta, List<FieldMetadata> fields) {
         Map<String, Class<?>> types = new LinkedHashMap<>();
         for (FieldMetadata field : fields) {
             if (!field.name().equals(meta.tenantField()) && !field.name().equals(meta.currentUserFieldName())) {
@@ -79,6 +79,11 @@ final class McpTools {
             }
         }
         return types;
+    }
+
+    /** The scope is checked, not asked for: its refusal says what is missing. */
+    static boolean isRequired(EntityMetadata meta, FieldMetadata field) {
+        return !field.nullable() && !field.name().equals(meta.scopeField());
     }
 
     /** @param generated whether FlashAPI still answers this route: the application may have replaced it by its own */
@@ -109,8 +114,7 @@ final class McpTools {
         if (offered.contains(CrudOperation.CREATE) && generated.test("create")) {
             Map<String, Object> data = data(creatable);
             List<String> required = meta.creatableFields().stream()
-                    .filter(field -> !field.nullable() && creatable.containsKey(field.name())
-                            && !field.name().equals(meta.scopeField()))
+                    .filter(field -> creatable.containsKey(field.name()) && isRequired(meta, field))
                     .map(FieldMetadata::name).toList();
             if (!required.isEmpty()) data.put("required", required);
             add("create_" + one, CrudOperation.CREATE, this::create, "Create one " + label + ".",

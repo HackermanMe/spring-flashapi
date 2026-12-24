@@ -61,6 +61,10 @@ class WebSocketHardeningTest {
     private int port;
 
     private List<String> subscribe(WebSocketHttpHeaders headers) throws Exception {
+        return subscribe(headers, "/topic/entities");
+    }
+
+    private List<String> subscribe(WebSocketHttpHeaders headers, String... topics) throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         WebSocketSession session = new StandardWebSocketClient().execute(new TextWebSocketHandler() {
             @Override
@@ -68,7 +72,9 @@ class WebSocketHardeningTest {
                 received.add(message.getPayload());
             }
         }, headers, URI.create("ws://localhost:" + port + "/api/ws")).get(5, TimeUnit.SECONDS);
-        session.sendMessage(new TextMessage("{\"action\":\"subscribe\",\"topic\":\"/topic/entities\"}"));
+        for (String topic : topics) {
+            session.sendMessage(new TextMessage("{\"action\":\"subscribe\",\"topic\":\"" + topic + "\"}"));
+        }
         return received;
     }
 
@@ -94,6 +100,23 @@ class WebSocketHardeningTest {
 
         assertThat(boss).anyMatch(m -> m.contains("Payroll"));
         assertThat(anonymous).noneMatch(m -> m.contains("Payroll"));
+    }
+
+    @Test
+    void anEventReachesTheTopicOfItsPathOnce() throws Exception {
+        WebSocketHttpHeaders admin = new WebSocketHttpHeaders();
+        admin.add("Authorization", BOSS);
+        List<String> byPath = subscribe(admin, "/topic/payrolls");
+        List<String> byBoth = subscribe(admin, "/topic/payrolls", "/topic/payroll", "/topic/entities");
+        List<String> other = subscribe(admin, "/topic/documents");
+        Thread.sleep(300);
+
+        post("/api/payrolls", "{\"amount\":\"1234\"}", "Authorization", BOSS);
+        Thread.sleep(700);
+
+        assertThat(byPath).hasSize(1).first().asString().contains("\"path\":\"payrolls\"", "\"entity\":\"Payroll\"");
+        assertThat(byBoth).hasSize(1);
+        assertThat(other).isEmpty();
     }
 
     @Test
