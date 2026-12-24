@@ -40,6 +40,7 @@ class McpOptionsTest {
     private static final RequestPostProcessor BOSS = user("boss").roles("ADMIN");
 
     @Autowired MockMvc mvc;
+    @Autowired io.github.hackermanme.flashapi.autoconfigure.FlashProperties properties;
 
     private JsonNode call(String tool, String arguments) throws Exception {
         String answer = mvc.perform(post("/api/mcp").contentType(MediaType.APPLICATION_JSON).with(ALICE)
@@ -47,6 +48,20 @@ class McpOptionsTest {
                                 + "\",\"arguments\":" + arguments + "}}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return new ObjectMapper().readTree(answer).at("/result/structuredContent");
+    }
+
+    @Test
+    void theApplicationMayShowTheQuestionItself() throws Exception {
+        long id = call("create_note", "{\"data\":{\"title\":\"a\",\"ownerId\":\"alice\"}}").at("/data/id").asLong();
+        try {
+            for (String page : new String[] {"https://shop.example/approve?", "https://shop.example/?page=approve&"}) {
+                properties.getMcp().setApprovalUrl(page.endsWith("?") ? page.substring(0, page.length() - 1) : "https://shop.example/?page=approve");
+                assertThat(call("update_note", "{\"id\":" + id + ",\"data\":{\"title\":\"b\"}}").path("approval_url").asText())
+                        .startsWith(page + "token=");
+            }
+        } finally {
+            properties.getMcp().setApprovalUrl(null);
+        }
     }
 
     @Test

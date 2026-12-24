@@ -98,6 +98,7 @@ See [mcp.md](mcp.md).
 | `flashapi.mcp.approve` | List | `delete` | Operations a person must confirm: `delete`, `update`, or empty |
 | `flashapi.mcp.ttl-seconds` | int | `900` | Time to confirm |
 | `flashapi.mcp.public-url` | String | | Address of the API as people reach it, behind a proxy |
+| `flashapi.mcp.approval-url` | String | | Your own page that shows what an agent asks, in place of the one of the server |
 | `flashapi.mcp.allowed-origins` | List | empty | Other sites whose pages may call it |
 
 ### Several instances

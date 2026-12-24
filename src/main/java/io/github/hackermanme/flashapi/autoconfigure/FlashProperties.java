@@ -117,6 +117,8 @@ public class FlashProperties {
         private int ttlSeconds = 900;
         /** Address of the API as people reach it (https://shop.example/api), behind a proxy. */
         private String publicUrl;
+        /** Page of the application that shows what an agent asks ({@code https://shop.example/approve}). Default: a page of this server. */
+        private String approvalUrl;
         /** Other sites whose pages may call the server. */
         private List<String> allowedOrigins = new ArrayList<>();
 
@@ -131,6 +133,8 @@ public class FlashProperties {
         public void setTtlSeconds(int ttlSeconds) { this.ttlSeconds = ttlSeconds; }
         public String getPublicUrl() { return publicUrl; }
         public void setPublicUrl(String publicUrl) { this.publicUrl = publicUrl; }
+        public String getApprovalUrl() { return approvalUrl; }
+        public void setApprovalUrl(String approvalUrl) { this.approvalUrl = approvalUrl; }
         public List<String> getAllowedOrigins() { return allowedOrigins; }
         public void setAllowedOrigins(List<String> allowedOrigins) { this.allowedOrigins = allowedOrigins; }
     }

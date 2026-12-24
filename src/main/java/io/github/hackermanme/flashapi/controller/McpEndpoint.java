@@ -283,10 +283,11 @@ public final class McpEndpoint {
         String base = options.getPublicUrl() != null
                 ? options.getPublicUrl().replaceAll("/+$", "") + "/mcp"
                 : ServletUriComponentsBuilder.fromRequestUri(request).toUriString().replaceAll("/+$", "");
+        String page = options.getApprovalUrl() != null ? options.getApprovalUrl() : base + "/approvals";
         Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("status", "approval_required");
         answer.put("message", "Nothing was changed. A person must open approval_url and confirm.");
-        answer.put("approval_url", base + "/approvals?token=" + token);
+        answer.put("approval_url", page + (page.contains("?") ? "&" : "?") + "token=" + token);
         answer.put("expires_at", expires);
         answer.put("preview", preview);
         return answer;

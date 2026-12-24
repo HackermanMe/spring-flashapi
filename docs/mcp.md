@@ -64,7 +64,7 @@ When an agent calls `delete_product`, nothing is deleted. It receives a preview 
 {"status": "approval_required", "approval_url": "https://shop.example/api/mcp/approvals?token=...", "expires_at": 1767000000, "preview": {}}
 ```
 
-The page shows what is asked and has an Approve button. It works as it is when your users sign in with cookies. When they sign in with a token, or when the tenant comes from a header, a browser cannot send them by itself: approve from your own screen. `GET /api/mcp/approvals?token=...` describes the request in JSON, `POST /api/mcp/approvals` with `{"token": "..."}` runs it (in JavaScript: `flash.approvals.get(token)` and `flash.approvals.approve(token)`).
+The page shows what is asked and has an Approve button. It works as it is when your users sign in with cookies. When they sign in with a token, or when the tenant comes from a header, a browser cannot send them by itself: approve from your own screen, and give its address in `flashapi.mcp.approval-url`: `FlashApproval` of `@flashapi/client` is that screen for React and Vue. To write it yourself, `GET /api/mcp/approvals?token=...` describes the request in JSON, `POST /api/mcp/approvals` with `{"token": "..."}` runs it (in JavaScript: `flash.approvals.get(token)` and `flash.approvals.approve(token)`).
 
 - By default, only the user the agent works for can approve, with their own rights at that moment.
 - The approval is for the record as it was shown: if it has changed since, the answer is a 409 and the agent has to ask again.
@@ -92,6 +92,7 @@ Whoever approves also needs the right to do the operation themselves.
 | `flashapi.mcp.approve` | `delete` | Operations to approve: `delete`, `update`, or empty for none |
 | `flashapi.mcp.ttl-seconds` | `900` | Time to approve |
 | `flashapi.mcp.public-url` | from the request | `https://shop.example/api`, when a proxy hides the real address |
+| `flashapi.mcp.approval-url` | the page of the server | `https://shop.example/approve`, your own page: the agent gives its address, with `?token=...` |
 | `flashapi.mcp.allowed-origins` | empty | Other sites whose pages may call the server |
 
 ## What It Does Not Do
