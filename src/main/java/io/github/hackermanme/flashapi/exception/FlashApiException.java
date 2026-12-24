@@ -11,6 +11,7 @@ public class FlashApiException extends RuntimeException {
     private final ErrorCode code;
     private final String[] args;
     private final Map<String, Object> properties = new LinkedHashMap<>();
+    private final Map<String, FlashApiException> fields = new LinkedHashMap<>();
     private String field;
 
     /** @param args what the text of the code refers to */
@@ -32,6 +33,12 @@ public class FlashApiException extends RuntimeException {
         return this;
     }
 
+    /** Says why one field is refused, when several may be. */
+    public FlashApiException refuse(String field, ErrorCode why, Object... args) {
+        fields.put(field, new FlashApiException(why, args));
+        return this;
+    }
+
     public ErrorCode code() {
         return code;
     }
@@ -46,6 +53,15 @@ public class FlashApiException extends RuntimeException {
 
     String field() {
         return field;
+    }
+
+    /** Whether {@link #refuse} was called. */
+    public boolean namesFields() {
+        return !fields.isEmpty();
+    }
+
+    Map<String, FlashApiException> fields() {
+        return fields;
     }
 
     /** In English, for the logs: {@link ErrorMessages} writes what the client reads. */

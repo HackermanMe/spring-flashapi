@@ -7,15 +7,11 @@ import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
-import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Lob;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.OneToOne;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 
-import java.lang.reflect.Field;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
@@ -123,7 +119,7 @@ public final class DescribeEndpoint {
             // the key is not in the answers: it is read with ?expand=
             Map<String, Object> described = described(name, OpenApiGenerator.typeSchema(relation.targetIdType()),
                     false, creatable.containsKey(name), updatable.containsKey(name),
-                    creatable.containsKey(name) && isRequired(relation.relationField()));
+                    creatable.containsKey(name) && relation.required());
             entities.stream().filter(target -> target.entityClass() == relation.targetEntity())
                     .filter(target -> target.isOperationAllowed(CrudOperation.LIST) && may(target, CrudOperation.LIST))
                     .findFirst().ifPresent(target -> described.put("relation", Map.of("path", target.path(),
@@ -143,12 +139,5 @@ public final class DescribeEndpoint {
         field.put("update", update);
         field.put("required", required);
         return field;
-    }
-
-    private static boolean isRequired(Field relation) {
-        ManyToOne many = relation.getAnnotation(ManyToOne.class);
-        OneToOne one = relation.getAnnotation(OneToOne.class);
-        JoinColumn column = relation.getAnnotation(JoinColumn.class);
-        return many != null && !many.optional() || one != null && !one.optional() || column != null && !column.nullable();
     }
 }

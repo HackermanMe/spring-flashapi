@@ -4,6 +4,7 @@ import io.github.hackermanme.flashapi.registry.EntityFields;
 import org.springframework.core.NativeDetector;
 import io.github.hackermanme.flashapi.security.CurrentAuthentication;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.audit.AuditService;
 import io.github.hackermanme.flashapi.counter.CounterRegistry;
@@ -19,8 +20,13 @@ import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
 import io.github.hackermanme.flashapi.webhook.WebhookDispatcher;
+import jakarta.persistence.Column;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Lob;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
 import jakarta.persistence.metamodel.SingularAttribute;
@@ -38,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -345,8 +352,10 @@ public class GenericCrudService {
         HttpServletRequest request = getCurrentRequest();
         runHooks(FlashBeforeCreate.class, instance, request);
 
-        entityManager.persist(instance);
-        entityManager.flush();
+        save(meta, instance, () -> {
+            entityManager.persist(instance);
+            return instance;
+        });
 
         runHooks(FlashAfterCreate.class, instance, request);
 
@@ -355,6 +364,76 @@ public class GenericCrudService {
         publish(meta, "CREATE", instance);
         recordMetric(meta.entityName(), "CREATE");
         return instance;
+    }
+
+    /** Writes the record. When the database refuses its values, says which ones: it only gives the name of a column. */
+    private Object save(EntityMetadata meta, Object instance, Supplier<Object> write) {
+        try {
+            Object saved = write.get();
+            entityManager.flush();
+            return saved;
+        } catch (RuntimeException failure) {
+            ErrorCode why = ErrorMessages.refusal(failure);
+            if (why == null || why == ErrorCode.REFERENCE_CONFLICT) throw failure;
+            if (why == ErrorCode.DUPLICATE_VALUE) {
+                String field = onlyUniqueField(meta, instance);
+                if (field == null) throw failure;
+                FlashApiException duplicate = new FlashApiException(why).on(field);
+                duplicate.initCause(failure);
+                throw duplicate;
+            }
+            FlashApiException refused = new FlashApiException(ErrorCode.VALIDATION_FAILED);
+            for (FieldMetadata field : meta.fields()) {
+                if (!field.isAcceptedInCreate() && !field.isAcceptedInUpdate()
+                        || !EntityFields.isLoaded(instance, field.name())) continue;
+                Object value = ReflectionUtils.getField(field.javaField(), instance);
+                if (value == null && !field.nullable()) {
+                    refused.refuse(field.name(), ErrorCode.VALUE_REQUIRED);
+                } else if (value instanceof String text && text.length() > longest(field)) {
+                    refused.refuse(field.name(), ErrorCode.VALUE_TOO_LONG, longest(field));
+                }
+            }
+            for (ManyToOneDescriptor relation : meta.manyToOneDescriptors()) {
+                Field field = relation.relationField();
+                if (relation.required() && !field.getName().equals(meta.currentUserFieldName())
+                        && EntityFields.isLoaded(instance, field.getName())
+                        && ReflectionUtils.getField(field, instance) == null) {
+                    refused.refuse(relation.fkFieldName(), ErrorCode.VALUE_REQUIRED);
+                }
+            }
+            if (!refused.namesFields()) throw failure;
+            refused.initCause(failure);
+            throw refused;
+        }
+    }
+
+    /** The field a duplicate can only come from, or null when there are several: databases only name the constraint. */
+    private static String onlyUniqueField(EntityMetadata meta, Object instance) {
+        Table table = meta.resolvedEntityClass().getAnnotation(Table.class);
+        if (table != null && (table.uniqueConstraints().length > 0 || Arrays.stream(table.indexes()).anyMatch(Index::unique))) {
+            return null;
+        }
+        for (ManyToOneDescriptor relation : meta.manyToOneDescriptors()) {
+            JoinColumn column = relation.relationField().getAnnotation(JoinColumn.class);
+            if (relation.relationField().isAnnotationPresent(OneToOne.class) || column != null && column.unique()) return null;
+        }
+        String found = null;
+        for (FieldMetadata field : meta.fields()) {
+            Column column = field.javaField().getAnnotation(Column.class);
+            boolean unique = column != null && column.unique() || field.primaryKey() && !field.autoGenerated();
+            if (!unique || !EntityFields.isLoaded(instance, field.name())
+                    || ReflectionUtils.getField(field.javaField(), instance) == null) continue;
+            if (found != null || field.hidden()) return null;
+            found = field.name();
+        }
+        return found;
+    }
+
+    private static int longest(FieldMetadata field) {
+        if (field.maxLength() != null) return field.maxLength();
+        Column column = field.javaField().getAnnotation(Column.class);
+        boolean free = field.javaField().isAnnotationPresent(Lob.class) || column != null && !column.columnDefinition().isEmpty();
+        return free ? Integer.MAX_VALUE : 255; // the length of a column when nothing is said
     }
 
     /** The data of a new record, placed in the caller's tenant and data scope. */
@@ -410,8 +489,7 @@ public class GenericCrudService {
         HttpServletRequest request = getCurrentRequest();
         runHooks(FlashBeforeUpdate.class, instance, request);
 
-        Object merged = entityManager.merge(instance);
-        entityManager.flush();
+        Object merged = save(meta, instance, () -> entityManager.merge(instance));
 
         runHooks(FlashAfterUpdate.class, merged, request);
         if (counted) counterRegistry.onSourceUpdated(meta.entityClass(), merged, countedTargets);

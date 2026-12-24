@@ -671,8 +671,10 @@ public final class OpenApiGenerator {
         for (ManyToOneDescriptor relation : meta.manyToOneDescriptors()) {
             if (relation.relationField().getName().equals(meta.currentUserFieldName())) continue;
             Map<String, Object> reference = typeSchema(relation.targetIdType());
-            reference.put("nullable", true);
-            props.putIfAbsent(relation.fkFieldName(), reference);
+            if (!relation.required()) reference.put("nullable", true);
+            if (props.putIfAbsent(relation.fkFieldName(), reference) == null && relation.required() && forCreate) {
+                required.add(relation.fkFieldName());
+            }
         }
         schema.put("properties", props);
         if (!required.isEmpty()) {

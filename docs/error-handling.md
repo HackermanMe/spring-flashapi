@@ -39,11 +39,13 @@ SQL, class names and stack traces are never sent: they go to the server log.
 | 403 | `ACCESS_DENIED`, `NOT_OWNER`, `OWNER_NOT_ASSIGNABLE`, `OUTSIDE_SCOPE`, `RECORD_LIMIT_EXCEEDED` |
 | 404 | `NOT_FOUND` |
 | 405 | `OPERATION_NOT_ALLOWED` |
-| 409 | `DUPLICATE_VALUE`, `REFERENCE_CONFLICT`, `VALUE_REQUIRED`, `DATA_CONFLICT`, `CONCURRENT_UPDATE`, `EXPORT_NOT_READY`, `EXPORT_FAILED`, `EXPORT_INTERRUPTED`, `IDEMPOTENCY_IN_PROGRESS` |
+| 409 | `DUPLICATE_VALUE`, `REFERENCE_CONFLICT`, `VALUE_REQUIRED`, `VALUE_TOO_LONG`, `DATA_CONFLICT`, `CONCURRENT_UPDATE`, `EXPORT_NOT_READY`, `EXPORT_FAILED`, `EXPORT_INTERRUPTED`, `IDEMPOTENCY_IN_PROGRESS` |
 | 413 | `TOO_MANY_ITEMS`, `TOO_MANY_ROWS`, `BODY_TOO_LARGE` |
 | 422 | `IDEMPOTENCY_CONFLICT` |
 | 429 | `RATE_LIMITED`, `TOO_MANY_EXPORTS` |
 | 500 | `INTERNAL_ERROR` |
+
+A value the database refuses because it is empty or too long is a `VALIDATION_FAILED` that names the field, whether the entity has Bean Validation annotations or not. A `DUPLICATE_VALUE` names the field too when the entity has only one unique field. `VALUE_REQUIRED` and `DATA_CONFLICT` remain for what FlashAPI cannot attribute to a field of the request.
 
 Bulk responses and import reports use the same codes, one per refused item.
 

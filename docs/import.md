@@ -35,7 +35,7 @@ Importing needs the right to create, and each row goes through the normal create
   "imported": 0,
   "errors": [
     { "row": 3, "column": "price", "code": "INVALID_NUMBER", "message": "Expected a number like 1234.5" },
-    { "row": 4, "code": "DUPLICATE_VALUE", "message": "Duplicate value violates unique constraint" }
+    { "row": 4, "column": "sku", "code": "DUPLICATE_VALUE", "message": "Duplicate value violates unique constraint" }
   ]
 }
 ```

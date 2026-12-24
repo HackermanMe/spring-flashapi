@@ -162,8 +162,9 @@ public final class ErrorMessages {
 
     private Failure refused(FlashApiException failure) {
         String message = text(failure.code(), (Object[]) failure.args());
-        List<FieldError> details = failure.field() == null ? List.of()
-                : List.of(new FieldError(failure.field(), message));
+        List<FieldError> details = failure.field() != null ? List.of(new FieldError(failure.field(), message))
+                : failure.fields().entrySet().stream().map(field -> new FieldError(field.getKey(),
+                        text(field.getValue().code(), (Object[]) field.getValue().args()))).toList();
         return new Failure(failure.code(), message, details, failure.properties());
     }
 
@@ -178,14 +179,33 @@ public final class ErrorMessages {
         return state != null && (state.startsWith("22") || state.startsWith("23"));
     }
 
+    /** Why the database refused the data, or null when the failure is something else. */
+    public static ErrorCode refusal(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof PropertyValueException) return ErrorCode.VALUE_REQUIRED;
+            if (cause instanceof SQLException sql) return refusesData(sql) ? integrity(sql) : null;
+        }
+        return null;
+    }
+
     private static ErrorCode integrity(Throwable failure) {
         Throwable root = NestedExceptionUtils.getMostSpecificCause(failure);
+        if (root instanceof SQLException sql) {
+            // the message is in the language of the database, the codes are not
+            switch (String.valueOf(sql.getSQLState())) {
+                case "23505" -> { return ErrorCode.DUPLICATE_VALUE; }
+                case "23503", "23506" -> { return ErrorCode.REFERENCE_CONFLICT; }
+                case "23502" -> { return ErrorCode.VALUE_REQUIRED; }
+                default -> { } // MySQL, Oracle and SQL Server say 23000 for all of them
+            }
+        }
         String message = String.valueOf(root.getMessage()).toLowerCase(Locale.ROOT);
         if (message.contains("unique") || message.contains("duplicate")) return ErrorCode.DUPLICATE_VALUE;
         if (message.contains("foreign key") || message.contains("referential integrity")) {
             return ErrorCode.REFERENCE_CONFLICT;
         }
-        if (message.contains("not null") || message.contains("not-null")) return ErrorCode.VALUE_REQUIRED;
+        if (message.contains("not null") || message.contains("not-null") || message.contains("cannot be null")
+                || message.contains("insert null")) return ErrorCode.VALUE_REQUIRED;
         log.warn("FlashAPI: data refused by the database", failure);
         return ErrorCode.DATA_CONFLICT;
     }

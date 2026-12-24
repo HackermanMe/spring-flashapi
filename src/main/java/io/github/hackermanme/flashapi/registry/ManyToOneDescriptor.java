@@ -1,5 +1,9 @@
 package io.github.hackermanme.flashapi.registry;
 
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
+
 import java.lang.reflect.Field;
 
 /**
@@ -17,4 +21,12 @@ public record ManyToOneDescriptor(
         Field relationField,
         Class<?> targetEntity,
         Class<?> targetIdType
-) {}
+) {
+    /** Whether the record cannot be saved without it. */
+    public boolean required() {
+        ManyToOne many = relationField.getAnnotation(ManyToOne.class);
+        OneToOne one = relationField.getAnnotation(OneToOne.class);
+        JoinColumn column = relationField.getAnnotation(JoinColumn.class);
+        return many != null && !many.optional() || one != null && !one.optional() || column != null && !column.nullable();
+    }
+}
