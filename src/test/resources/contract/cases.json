@@ -47,6 +47,16 @@
     {"title": "a delete waits for a person", "name": "delete_gadget", "arguments": {"id": "$Lamp"}, "isError": false, "answer": {"status": "approval_required"}},
     {"title": "unknown record", "name": "get_gadget", "arguments": {"id": 999999}, "isError": true, "answer": {"code": "NOT_FOUND"}}
   ],
+  "exports": [
+    {"title": "the columns asked for, in that order", "options": {"format": "csv", "fields": ["stock", "name"], "sort": "price,desc", "filters": {"price": {"gte": 100}}}, "query": {"format": "csv", "fields": "stock,name", "sort": "price,desc", "price.gte": "100"}, "rows": [["stock", "name"], ["3", "Desk"]]},
+    {"title": "the search of the list", "options": {"format": "csv", "fields": "name,active,note", "search": "lamp"}, "query": {"format": "csv", "fields": "name,active,note", "search": "lamp"}, "rows": [["name", "active", "note"], ["Lamp", "false", ""], ["Desk lamp", "true", "a_b"]]},
+    {"title": "nothing found", "options": {"format": "csv", "fields": ["name"], "search": "sofa"}, "query": {"format": "csv", "fields": "name", "search": "sofa"}, "rows": [["name"]]}
+  ],
+  "refusedExports": [
+    {"title": "an unknown format", "query": {"format": "xml"}, "status": 400, "code": "INVALID_PARAMETER"},
+    {"title": "no known column", "query": {"format": "csv", "fields": "nam"}, "status": 400, "code": "INVALID_PARAMETER"},
+    {"title": "an unknown filter", "query": {"format": "csv", "nam": "Desk"}, "status": 400, "code": "UNKNOWN_FILTER"}
+  ],
   "historyAfterAnUpdate": ["UPDATE", "CREATE"],
   "toolNames": ["create_gadget", "delete_gadget", "gadget_history", "get_gadget", "list_gadgets", "update_gadget"],
   "entity": {

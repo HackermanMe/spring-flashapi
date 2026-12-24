@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi.controller;
 
+import io.github.hackermanme.flashapi.annotation.FlashExportExclude;
+import io.github.hackermanme.flashapi.annotation.FlashHidden;
+import io.github.hackermanme.flashapi.annotation.FlashWriteOnly;
 import io.github.hackermanme.flashapi.audit.AuditOrigin;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -526,14 +529,38 @@ public final class FlashController {
         if (reimportable && !metadata.importable()) {
             throw new FlashApiException(ErrorCode.FEATURE_DISABLED, "Import", metadata.entityName());
         }
-        List<ExportColumn<Object>> columns = reimportable ? reimportableColumns()
-                : metadata.exportableFields().stream().map(ExportHandler::column).toList();
+        List<ExportColumn<Object>> columns = selectColumns(mutable.remove("fields"),
+                reimportable ? reimportableColumns()
+                        : metadata.exportableFields().stream().map(ExportHandler::column).toList());
         Sort sort = parseSort(mutable.remove("sort"));
         RESERVED_PARAMS.forEach(mutable::remove);
 
         checkFilters(mutable);
         String actor = securityEvaluator != null ? securityEvaluator.currentActor() : null;
         return exportHandler.export(metadata, columns, format, mutable, rows(mutable, sort), actor, response);
+    }
+
+    /** The columns asked for, in that order. The key of a relation (categoryId) is given only when asked for. */
+    private List<ExportColumn<Object>> selectColumns(String fields, List<ExportColumn<Object>> columns) {
+        if (fields == null || fields.isBlank()) return columns;
+        Map<String, ExportColumn<Object>> available = new LinkedHashMap<>();
+        columns.forEach(column -> available.put(column.name(), column));
+        for (ManyToOneDescriptor relation : metadata.manyToOneDescriptors()) {
+            if (!isExportable(relation.relationField())) continue;
+            available.putIfAbsent(relation.fkFieldName(),
+                    ExportColumn.code(relation.fkFieldName(), row -> crudService.relatedId(relation, row)));
+        }
+        List<ExportColumn<Object>> selected = Arrays.stream(fields.split(","))
+                .map(String::trim).distinct().map(available::get).filter(Objects::nonNull).toList();
+        if (selected.isEmpty()) {
+            throw new FlashApiException(ErrorCode.INVALID_PARAMETER, "fields", String.join(", ", available.keySet()));
+        }
+        return selected;
+    }
+
+    private static boolean isExportable(java.lang.reflect.Field field) {
+        return !field.isAnnotationPresent(FlashHidden.class) && !field.isAnnotationPresent(FlashWriteOnly.class)
+                && !field.isAnnotationPresent(FlashExportExclude.class);
     }
 
     /** What users may give when they create a record; the tenant and the current user are filled in for them. */
@@ -564,8 +591,11 @@ public final class FlashController {
                 columns.add(ExportColumn.code(column.name(), row -> crudService.relatedId(relation, row)));
             } else if (field.isVisibleInExport()) {
                 ExportColumn<Object> plain = ExportHandler.column(field);
-                columns.add(!field.type().isEnum() ? plain : ExportColumn.code(column.name(),
-                        row -> plain.value().apply(row) instanceof Enum<?> value ? value.name() : null));
+                // as text, dates come back exactly as they were
+                columns.add(field.type().isEnum() ? ExportColumn.code(column.name(),
+                        row -> plain.value().apply(row) instanceof Enum<?> value ? value.name() : null)
+                        : plain.type() == ExportColumn.Type.DATE ? ExportColumn.code(column.name(),
+                        row -> Objects.toString(plain.value().apply(row), null)) : plain);
             }
         }
         return columns;

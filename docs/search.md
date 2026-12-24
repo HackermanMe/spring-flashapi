@@ -10,6 +10,8 @@ GET /api/products?search=laptop
 
 Searches all visible String fields for "laptop" using case-insensitive partial matching (`LOWER(field) LIKE '%laptop%'`).
 
+Long texts (`@Lob String`) are searched too, except on PostgreSQL, which stores them as large objects: map them with `@Column(columnDefinition = "text")` and no `@Lob` instead.
+
 ## How It Works
 
 1. FlashAPI iterates over all `FieldMetadata` where `field.type() == String.class`.

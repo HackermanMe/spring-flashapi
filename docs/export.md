@@ -8,6 +8,10 @@ Spring FlashAPI automatically registers an export endpoint for every `@FlashEnti
 GET /api/{entity}/export?format={csv|xlsx|pdf}
 ```
 
+The filters, the `search` and the `sort` of the list apply, so that a file holds what the list shows.
+
+`fields` picks the columns, in the order given: `?format=xlsx&fields=name,price,categoryId`. The key of a relation (`categoryId`) is left out unless you ask for it. Names that cannot be exported are ignored, and when none is left the answer is a `400` with the available ones.
+
 ---
 
 ## Permissions and traceability
@@ -184,7 +188,8 @@ curl -w "\n%{http_code}" -o export.csv "http://localhost:8080/api/products/expor
 - **Content-Type:** `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
 - **Filename header:** `Content-Disposition: attachment; filename="{entity}_{timestamp}.xlsx"`
 - Uses streaming API (`SXSSFWorkbook`) - constant memory with a 100-row window
-- Numeric and date values are typed correctly (not stored as strings)
+- Numbers, booleans and dates are typed, so that they sort and filter. Dates with a time zone are shown at the hour of the reader. Dates before 1900, which Excel does not know, are text
+- A text longer than 32,767 characters, the limit of a cell, is cut: use CSV to keep it whole
 
 #### Maven
 

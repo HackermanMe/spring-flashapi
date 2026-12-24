@@ -20,8 +20,11 @@ import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
 import io.github.hackermanme.flashapi.webhook.WebhookDispatcher;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Lob;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
+import jakarta.persistence.metamodel.SingularAttribute;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +42,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
 import java.lang.annotation.Annotation;
 import java.util.*;
@@ -596,7 +600,7 @@ public class GenericCrudService {
             List<Predicate> searchPredicates = new ArrayList<>();
             for (FieldMetadata field : meta.fields()) {
                 if (field.type() == String.class && field.isVisibleInResponse()) {
-                    searchPredicates.add(cb.like(cb.lower(root.get(field.name())), pattern, LIKE_ESCAPE));
+                    searchPredicates.add(cb.like(lowered(cb, root.get(field.name())), pattern, LIKE_ESCAPE));
                 }
             }
             if (!searchPredicates.isEmpty()) {
@@ -692,9 +696,9 @@ public class GenericCrudService {
             case "gte" -> cb.greaterThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
             case "lt" -> cb.lessThan((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
             case "lte" -> cb.lessThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
-            case "contains" -> cb.like(cb.lower((Path<String>) path), "%" + literal(value) + "%", LIKE_ESCAPE);
-            case "startswith" -> cb.like(cb.lower((Path<String>) path), literal(value) + "%", LIKE_ESCAPE);
-            case "endswith" -> cb.like(cb.lower((Path<String>) path), "%" + literal(value), LIKE_ESCAPE);
+            case "contains" -> cb.like(lowered(cb, (Path<String>) path), "%" + literal(value) + "%", LIKE_ESCAPE);
+            case "startswith" -> cb.like(lowered(cb, (Path<String>) path), literal(value) + "%", LIKE_ESCAPE);
+            case "endswith" -> cb.like(lowered(cb, (Path<String>) path), "%" + literal(value), LIKE_ESCAPE);
             case "isnull" -> "true".equalsIgnoreCase(value) ? cb.isNull(path) : cb.isNotNull(path);
             case "in" -> {
                 String[] parts = value.split(",");
@@ -703,6 +707,14 @@ public class GenericCrudService {
             }
             default -> null;
         };
+    }
+
+    /** Hibernate refuses lower() on a long text (@Lob), which databases accept. */
+    private static Expression<String> lowered(CriteriaBuilder cb, Path<String> path) {
+        return path.getModel() instanceof SingularAttribute<?, ?> attribute
+                && attribute.getJavaMember() instanceof AnnotatedElement member && member.isAnnotationPresent(Lob.class)
+                && cb instanceof HibernateCriteriaBuilder hibernate
+                ? hibernate.sql("lower(?)", String.class, path) : cb.lower(path);
     }
 
     // not a backslash: MySQL and PostgreSQL do not read it the same way in a string

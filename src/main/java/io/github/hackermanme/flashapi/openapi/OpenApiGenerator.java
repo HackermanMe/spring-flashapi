@@ -301,6 +301,11 @@ public final class OpenApiGenerator {
                 "parameters", parameters, "responses", Map.of("200", Map.of("description", result))));
     }
 
+    private static Map<String, Object> queryParam(String name, String description) {
+        return Map.of("name", name, "in", "query", "required", false,
+                "schema", Map.of("type", "string"), "description", description);
+    }
+
     private static Map<String, Object> formatParam() {
         return Map.of("name", "format", "in", "query", "required", true,
                 "schema", Map.of("type", "string", "enum", List.of("csv", "xlsx", "pdf")));
@@ -501,7 +506,10 @@ public final class OpenApiGenerator {
                 "summary", "Export " + meta.entityName(),
                 "operationId", "export" + meta.entityName(),
                 "tags", List.of(meta.entityName()),
-                "parameters", List.of(formatParam()),
+                "parameters", List.of(formatParam(),
+                        queryParam("fields", "Columns to export, comma-separated, in that order"),
+                        queryParam("search", "Same as in the list, like the filters and the sort"),
+                        queryParam("sort", "field,asc or field,desc")),
                 "responses", Map.of(
                         "200", Map.of("description", "File download")
                 )

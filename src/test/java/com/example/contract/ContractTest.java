@@ -92,6 +92,24 @@ class ContractTest {
         });
     }
 
+    /** Servers may separate with a comma or a semicolon: the header tells which. */
+    @TestFactory
+    Stream<DynamicTest> exports() {
+        return each("exports", one -> {
+            String file = mvc.perform(query("/api/gadgets/export", one)).andReturn().getResponse()
+                    .getContentAsString(java.nio.charset.StandardCharsets.UTF_8).substring(1);
+            List<List<String>> rows = file.lines().map(line -> List.of(line.split("[,;]", -1))).toList();
+            assertThat(JSON.<JsonNode>valueToTree(rows)).isEqualTo(one.path("rows"));
+        });
+    }
+
+    @TestFactory
+    Stream<DynamicTest> refusedExports() {
+        return each("refusedExports", one ->
+                assertThat(send(query("/api/gadgets/export", one), one.path("status").asInt()).path("code"))
+                        .isEqualTo(one.path("code")));
+    }
+
     @TestFactory
     Stream<DynamicTest> tools() {
         return each("tools", one -> {
