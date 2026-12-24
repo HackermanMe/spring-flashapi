@@ -4,6 +4,7 @@ import io.github.hackermanme.flashapi.registry.EntityFields;
 import org.springframework.core.NativeDetector;
 import io.github.hackermanme.flashapi.security.CurrentAuthentication;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
+import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.exception.FlashApiException;
 import io.github.hackermanme.flashapi.audit.AuditService;
 import io.github.hackermanme.flashapi.counter.CounterRegistry;
@@ -14,13 +15,23 @@ import io.github.hackermanme.flashapi.security.FlashPrincipalResolver;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
+import io.github.hackermanme.flashapi.registry.RelationMetadata;
 import io.github.hackermanme.flashapi.softdelete.SoftDeleteHandler;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.tenant.TenantHandler;
 import io.github.hackermanme.flashapi.webhook.WebhookDispatcher;
+import jakarta.persistence.Column;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.Lob;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
+import jakarta.persistence.metamodel.SingularAttribute;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,13 +42,19 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.ClassUtils;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
+import java.lang.annotation.Annotation;
+import java.time.temporal.TemporalAccessor;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -111,7 +128,8 @@ public class GenericCrudService {
         };
         if (eventType == null) return;
         Map<String, Object> data = serialize(meta, entity);
-        broadcaster.broadcast(meta.entityName(), eventType, data);
+        Object owner = meta.ownerReads() ? tenantHandler.ownerOf(meta, entity) : null;
+        broadcaster.broadcast(meta.entityName(), eventType, data, owner == null ? null : owner.toString());
     }
 
     private void publish(EntityMetadata meta, String event, Object entity) {
@@ -143,8 +161,32 @@ public class GenericCrudService {
         });
     }
 
+    private final ThreadLocal<Boolean> rehearsing = new ThreadLocal<>();
+
+    /**
+     * Runs generated writes, with every check down to the database, then undoes them. The hooks of the
+     * application are not called, since nobody can undo what they do; webhooks and events wait for a
+     * commit that never comes.
+     */
+    @Transactional
+    public <R> R rehearse(Supplier<R> write) {
+        rehearsing.set(true);
+        try {
+            return write.get();
+        } finally {
+            rehearsing.remove();
+            // the request may go on with the same session: it must read the real state again
+            entityManager.clear();
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        }
+    }
+
+    private void runHooks(Class<? extends Annotation> type, Object entity, HttpServletRequest request) {
+        if (rehearsing.get() == null) hookRegistry.invokeHooks(type, entity, request);
+    }
+
     private void recordMetric(String entityName, String operation) {
-        if (metricsCollector != null) metricsCollector.recordOperation(entityName, operation);
+        if (metricsCollector != null && rehearsing.get() == null) metricsCollector.recordOperation(entityName, operation);
     }
 
     private void recordMetric(String entityName, String operation, String entityId) {
@@ -159,6 +201,8 @@ public class GenericCrudService {
     @Transactional(readOnly = true)
     public Page<Object> list(EntityMetadata meta, Pageable pageable, Map<String, String> filters) {
         long total = count(meta, filters);
+        // JPA counts rows with an int: past it, the cast would come back to the first pages
+        if (pageable.getOffset() > Integer.MAX_VALUE) return new PageImpl<>(List.of(), pageable, total);
         TypedQuery<Object> typed = rowsQuery(meta, filters, pageable.getSort());
         typed.setFirstResult((int) pageable.getOffset());
         typed.setMaxResults(pageable.getPageSize());
@@ -175,6 +219,103 @@ public class GenericCrudService {
         query.select(cb.count(root));
         restrict(cb, query, root, meta, filters);
         return entityManager.createQuery(query).getSingleResult();
+    }
+
+    /** {@code {"data": [{"group", "count", "sum": {...}}], "meta": {"total", "truncated"}}} */
+    @Transactional(readOnly = true)
+    public Map<String, Object> figures(EntityMetadata meta, Map<String, String> filters, StatsPlan plan) {
+        List<Object[]> rows = stats(meta, filters, plan);
+        boolean truncated = rows.size() > plan.limit();
+        long total = truncated ? count(meta, filters) : rows.stream().mapToLong(row -> (Long) row[1]).sum();
+        List<Map<String, Object>> data = new ArrayList<>();
+        for (Object[] row : truncated ? rows.subList(0, plan.limit()) : rows) {
+            Map<String, Object> shown = new LinkedHashMap<>();
+            if (plan.group() != null) shown.put("group", row[0]);
+            shown.put("count", row[1]);
+            for (int i = 0; i < plan.metrics().size(); i++) {
+                StatsPlan.Metric metric = plan.metrics().get(i);
+                @SuppressWarnings("unchecked")
+                var values = (Map<String, Object>) shown.computeIfAbsent(metric.functionName(), f -> new LinkedHashMap<>());
+                values.put(metric.field().name(), row[i + 2]);
+            }
+            data.add(shown);
+        }
+        if (plan.latest()) {
+            // in the order of time, what has no date still at the end
+            int dated = !data.isEmpty() && data.get(data.size() - 1).get("group") == null ? data.size() - 1 : data.size();
+            Collections.reverse(data.subList(0, dated));
+        }
+        return Map.of("data", data, "meta", Map.of("total", total, "truncated", truncated));
+    }
+
+    /** One row per group: its value, how many records, then the metrics. One more than the limit when there are more. */
+    private List<Object[]> stats(EntityMetadata meta, Map<String, String> filters, StatsPlan plan) {
+        var cb = (HibernateCriteriaBuilder) entityManager.getCriteriaBuilder();
+        CriteriaQuery<Tuple> query = cb.createTupleQuery();
+        Root<?> root = query.from(meta.resolvedEntityClass());
+        restrict(cb, query, root, meta, filters);
+
+        List<Expression<?>> groups = groups(cb, root, plan);
+        List<Expression<?>> figures = new ArrayList<>(List.of(cb.count(root)));
+        plan.metrics().forEach(metric -> figures.add(figure(cb, root, metric)));
+        query.multiselect(Stream.concat(groups.stream(), figures.stream()).toArray(Selection<?>[]::new));
+        if (!groups.isEmpty()) {
+            List<Order> orders = new ArrayList<>();
+            if (plan.order() > 0) orders.add(emptyLast(cb, figures.get(plan.order() - 1), plan.descending()));
+            for (Expression<?> group : groups) orders.add(emptyLast(cb, group, plan.order() == 0 && plan.descending()));
+            query.groupBy(groups.toArray(Expression<?>[]::new)).orderBy(orders);
+        }
+        TypedQuery<Tuple> typed = entityManager.createQuery(query);
+        if (!groups.isEmpty()) typed.setMaxResults(plan.limit() + 1);
+        recordMetric(meta.entityName(), "READ");
+        return typed.getResultList().stream().map(row -> {
+            Object[] all = row.toArray();
+            Object[] shown = new Object[1 + figures.size()];
+            if (!groups.isEmpty()) shown[0] = plan.unit() == null ? all[0] : dateLabel(all, groups.size());
+            System.arraycopy(all, groups.size(), shown, 1, figures.size());
+            return shown;
+        }).toList();
+    }
+
+    private List<Expression<?>> groups(HibernateCriteriaBuilder cb, Root<?> root, StatsPlan plan) {
+        if (plan.group() == null) return List.of();
+        if (plan.relation() != null) {
+            Class<?> target = EntityMetadata.resolveClass(plan.relation().targetEntity());
+            String key = entityManager.getMetamodel().entity(target).getId(plan.relation().targetIdType()).getName();
+            return List.of(root.get(plan.relation().relationField().getName()).get(key));
+        }
+        if (plan.unit() == null) return List.of(root.get(plan.group()));
+        // the day of a date with a time zone is the one of the database session
+        Path<TemporalAccessor> date = root.get(plan.group());
+        List<Expression<?>> parts = List.of(cb.year(date), cb.month(date), cb.day(date));
+        return parts.subList(0, plan.unit().ordinal() + 1);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Expression<?> figure(CriteriaBuilder cb, Root<?> root, StatsPlan.Metric metric) {
+        Path<?> path = root.get(metric.field().name());
+        Class<?> type = ClassUtils.resolvePrimitiveIfNecessary(metric.field().type());
+        return switch (metric.function()) {
+            case SUM -> Set.of(Integer.class, Short.class, Byte.class).contains(type)
+                    ? cb.sumAsLong((Expression<Integer>) path)
+                    : type == Float.class ? cb.sumAsDouble((Expression<Float>) path) : cb.sum((Expression<Number>) path);
+            case AVG -> cb.avg((Expression<Number>) path);
+            case MIN -> cb.min((Expression<Number>) path);
+            case MAX -> cb.max((Expression<Number>) path);
+        };
+    }
+
+    /** Whatever the database prefers, what has no value comes last. */
+    private static Order emptyLast(HibernateCriteriaBuilder cb, Expression<?> by, boolean descending) {
+        return descending ? cb.desc(by, false) : cb.asc(by, false);
+    }
+
+    /** 2026, 2026-12 or 2026-12-24. */
+    private static String dateLabel(Object[] parts, int size) {
+        if (parts[0] == null) return null;
+        StringBuilder label = new StringBuilder("%04d".formatted(((Number) parts[0]).intValue()));
+        for (int i = 1; i < size; i++) label.append("-%02d".formatted(((Number) parts[i]).intValue()));
+        return label.toString();
     }
 
     /** Gives every matching row to the reader, without ever holding more than a batch of them. */
@@ -309,18 +450,90 @@ public class GenericCrudService {
         fillAuditFields(instance, true);
 
         HttpServletRequest request = getCurrentRequest();
-        hookRegistry.invokeHooks(FlashBeforeCreate.class, instance, request);
+        runHooks(FlashBeforeCreate.class, instance, request);
 
-        entityManager.persist(instance);
-        entityManager.flush();
+        save(meta, instance, () -> {
+            entityManager.persist(instance);
+            return instance;
+        });
 
-        hookRegistry.invokeHooks(FlashAfterCreate.class, instance, request);
+        runHooks(FlashAfterCreate.class, instance, request);
 
         updateCounters(meta, instance, true);
         auditService.logCreate(meta, instance);
         publish(meta, "CREATE", instance);
         recordMetric(meta.entityName(), "CREATE");
         return instance;
+    }
+
+    /** Writes the record. When the database refuses its values, says which ones: it only gives the name of a column. */
+    private Object save(EntityMetadata meta, Object instance, Supplier<Object> write) {
+        try {
+            Object saved = write.get();
+            entityManager.flush();
+            return saved;
+        } catch (RuntimeException failure) {
+            ErrorCode why = ErrorMessages.refusal(failure);
+            if (why == null || why == ErrorCode.REFERENCE_CONFLICT) throw failure;
+            if (why == ErrorCode.DUPLICATE_VALUE) {
+                String field = onlyUniqueField(meta, instance);
+                if (field == null) throw failure;
+                FlashApiException duplicate = new FlashApiException(why).on(field);
+                duplicate.initCause(failure);
+                throw duplicate;
+            }
+            FlashApiException refused = new FlashApiException(ErrorCode.VALIDATION_FAILED);
+            for (FieldMetadata field : meta.fields()) {
+                if (!field.isAcceptedInCreate() && !field.isAcceptedInUpdate()
+                        || !EntityFields.isLoaded(instance, field.name())) continue;
+                Object value = ReflectionUtils.getField(field.javaField(), instance);
+                if (value == null && !field.nullable()) {
+                    refused.refuse(field.name(), ErrorCode.VALUE_REQUIRED);
+                } else if (value instanceof String text && text.length() > longest(field)) {
+                    refused.refuse(field.name(), ErrorCode.VALUE_TOO_LONG, longest(field));
+                }
+            }
+            for (ManyToOneDescriptor relation : meta.manyToOneDescriptors()) {
+                Field field = relation.relationField();
+                if (relation.required() && !field.getName().equals(meta.currentUserFieldName())
+                        && EntityFields.isLoaded(instance, field.getName())
+                        && ReflectionUtils.getField(field, instance) == null) {
+                    refused.refuse(relation.fkFieldName(), ErrorCode.VALUE_REQUIRED);
+                }
+            }
+            if (!refused.namesFields()) throw failure;
+            refused.initCause(failure);
+            throw refused;
+        }
+    }
+
+    /** The field a duplicate can only come from, or null when there are several: databases only name the constraint. */
+    private static String onlyUniqueField(EntityMetadata meta, Object instance) {
+        Table table = meta.resolvedEntityClass().getAnnotation(Table.class);
+        if (table != null && (table.uniqueConstraints().length > 0 || Arrays.stream(table.indexes()).anyMatch(Index::unique))) {
+            return null;
+        }
+        for (ManyToOneDescriptor relation : meta.manyToOneDescriptors()) {
+            JoinColumn column = relation.relationField().getAnnotation(JoinColumn.class);
+            if (relation.relationField().isAnnotationPresent(OneToOne.class) || column != null && column.unique()) return null;
+        }
+        String found = null;
+        for (FieldMetadata field : meta.fields()) {
+            Column column = field.javaField().getAnnotation(Column.class);
+            boolean unique = column != null && column.unique() || field.primaryKey() && !field.autoGenerated();
+            if (!unique || !EntityFields.isLoaded(instance, field.name())
+                    || ReflectionUtils.getField(field.javaField(), instance) == null) continue;
+            if (found != null || field.hidden()) return null;
+            found = field.name();
+        }
+        return found;
+    }
+
+    private static int longest(FieldMetadata field) {
+        if (field.maxLength() != null) return field.maxLength();
+        Column column = field.javaField().getAnnotation(Column.class);
+        boolean free = field.javaField().isAnnotationPresent(Lob.class) || column != null && !column.columnDefinition().isEmpty();
+        return free ? Integer.MAX_VALUE : 255; // the length of a column when nothing is said
     }
 
     /** The data of a new record, placed in the caller's tenant and data scope. */
@@ -374,12 +587,11 @@ public class GenericCrudService {
         fillAuditFields(instance, false);
 
         HttpServletRequest request = getCurrentRequest();
-        hookRegistry.invokeHooks(FlashBeforeUpdate.class, instance, request);
+        runHooks(FlashBeforeUpdate.class, instance, request);
 
-        Object merged = entityManager.merge(instance);
-        entityManager.flush();
+        Object merged = save(meta, instance, () -> entityManager.merge(instance));
 
-        hookRegistry.invokeHooks(FlashAfterUpdate.class, merged, request);
+        runHooks(FlashAfterUpdate.class, merged, request);
         if (counted) counterRegistry.onSourceUpdated(meta.entityClass(), merged, countedTargets);
 
         if (meta.auditTrackFields()) {
@@ -403,14 +615,14 @@ public class GenericCrudService {
         if (meta.softDelete() && softDeleteHandler.isDeleted(meta, instance)) return false;
 
         HttpServletRequest request = getCurrentRequest();
-        hookRegistry.invokeHooks(FlashBeforeDelete.class, instance, request);
+        runHooks(FlashBeforeDelete.class, instance, request);
 
         if (meta.softDelete()) {
             Object realId = extractPrimaryKey(meta, instance);
             boolean deleted = softDeleteHandler.softDelete(meta, realId);
             if (deleted) {
                 auditService.logDelete(meta, instance);
-                hookRegistry.invokeHooks(FlashAfterDelete.class, instance, request);
+                runHooks(FlashAfterDelete.class, instance, request);
                 updateCounters(meta, instance, false);
                 publish(meta, "DELETE", instance);
                 recordMetric(meta.entityName(), "DELETE");
@@ -422,7 +634,7 @@ public class GenericCrudService {
         entityManager.remove(instance);
         entityManager.flush();
 
-        hookRegistry.invokeHooks(FlashAfterDelete.class, instance, request);
+        runHooks(FlashAfterDelete.class, instance, request);
 
         updateCounters(meta, instance, false);
         publish(meta, "DELETE", instance);
@@ -562,11 +774,11 @@ public class GenericCrudService {
 
         // Full-text search across all String fields
         if (searchTerm != null && !searchTerm.isBlank()) {
-            String pattern = "%" + searchTerm.toLowerCase() + "%";
+            String pattern = "%" + literal(searchTerm) + "%";
             List<Predicate> searchPredicates = new ArrayList<>();
             for (FieldMetadata field : meta.fields()) {
                 if (field.type() == String.class && field.isVisibleInResponse()) {
-                    searchPredicates.add(cb.like(cb.lower(root.get(field.name())), pattern));
+                    searchPredicates.add(cb.like(lowered(cb, root.get(field.name())), pattern, LIKE_ESCAPE));
                 }
             }
             if (!searchPredicates.isEmpty()) {
@@ -615,7 +827,7 @@ public class GenericCrudService {
                             predicates.add(TenantContext.get() == null ? cb.disjunction()
                                     : cb.equal(join.get(target.tenantField()), TenantContext.get()));
                         }
-                        Predicate scope = target == null ? null : tenantHandler.scopePredicate(cb, join, target);
+                        Predicate scope = target == null ? null : tenantHandler.visiblePredicate(cb, join, target);
                         if (scope != null) predicates.add(scope);
                     }
 
@@ -662,9 +874,9 @@ public class GenericCrudService {
             case "gte" -> cb.greaterThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
             case "lt" -> cb.lessThan((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
             case "lte" -> cb.lessThanOrEqualTo((Path<Comparable>) path, (Comparable) ValueConverter.convert(value, type));
-            case "contains" -> cb.like(cb.lower((Path<String>) path), "%" + value.toLowerCase() + "%");
-            case "startswith" -> cb.like(cb.lower((Path<String>) path), value.toLowerCase() + "%");
-            case "endswith" -> cb.like(cb.lower((Path<String>) path), "%" + value.toLowerCase());
+            case "contains" -> cb.like(lowered(cb, (Path<String>) path), "%" + literal(value) + "%", LIKE_ESCAPE);
+            case "startswith" -> cb.like(lowered(cb, (Path<String>) path), literal(value) + "%", LIKE_ESCAPE);
+            case "endswith" -> cb.like(lowered(cb, (Path<String>) path), "%" + literal(value), LIKE_ESCAPE);
             case "isnull" -> "true".equalsIgnoreCase(value) ? cb.isNull(path) : cb.isNotNull(path);
             case "in" -> {
                 String[] parts = value.split(",");
@@ -673,6 +885,51 @@ public class GenericCrudService {
             }
             default -> null;
         };
+    }
+
+    /** Hibernate refuses lower() on a long text (@Lob), which databases accept. */
+    private static Expression<String> lowered(CriteriaBuilder cb, Path<String> path) {
+        return path.getModel() instanceof SingularAttribute<?, ?> attribute
+                && attribute.getJavaMember() instanceof AnnotatedElement member && member.isAnnotationPresent(Lob.class)
+                && cb instanceof HibernateCriteriaBuilder hibernate
+                ? hibernate.sql("lower(?)", String.class, path) : cb.lower(path);
+    }
+
+    // not a backslash: MySQL and PostgreSQL do not read it the same way in a string
+    private static final char LIKE_ESCAPE = '!';
+
+    /** The text as typed: its "%" and "_" are characters to find, not wildcards. */
+    private static String literal(String text) {
+        return text.toLowerCase().replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
+    /** A misspelled filter would answer with everything: the client must know. */
+    public void requireKnownFilters(EntityMetadata meta, Set<String> keys) {
+        for (String key : keys) {
+            if (!"deleted".equals(key) && !"search".equals(key) && !isKnownFilter(meta, parseFilterKey(key).fieldName)) {
+                throw new FlashApiException(ErrorCode.UNKNOWN_FILTER, String.join(", ", filterNames(meta))).on(key);
+            }
+        }
+    }
+
+    private boolean isKnownFilter(EntityMetadata meta, String name) {
+        int dot = name.indexOf('.');
+        if (dot < 0) {
+            FieldMetadata field = meta.fieldsByName().get(name);
+            return field != null && field.isVisibleInResponse();
+        }
+        RelationMetadata relation = meta.relationsByName().get(name.substring(0, dot));
+        String target = name.substring(dot + 1);
+        // past one level, the query says why it refuses
+        return relation != null && (target.contains(".") || inferFieldType(relation.targetEntity(), target) != null);
+    }
+
+    /** What a list can be filtered by, besides the attributes of its relations. */
+    public static SortedSet<String> filterNames(EntityMetadata meta) {
+        SortedSet<String> names = new TreeSet<>();
+        meta.visibleFields().forEach(field -> names.add(field.name()));
+        meta.manyToOneDescriptors().forEach(to -> names.add(to.relationField().getName() + ".id"));
+        return names;
     }
 
     private ParsedFilter parseFilterKey(String key) {
@@ -689,6 +946,10 @@ public class GenericCrudService {
     private static final Set<String> OPERATORS = Set.of(
             "eq", "neq", "gt", "gte", "lt", "lte",
             "contains", "startswith", "endswith", "isnull", "in");
+
+    public static SortedSet<String> filterOperators() {
+        return new TreeSet<>(OPERATORS);
+    }
 
     private static final Set<String> TEXT_OPERATORS = Set.of("contains", "startswith", "endswith");
 

@@ -164,7 +164,7 @@ curl -X POST http://localhost:8080/api/products/bulk \
     "errors": [
         {"index": 1, "code": "VALIDATION_FAILED", "message": "Validation failed",
          "details": [{"field": "name", "message": "must not be blank"}]},
-        {"index": 3, "code": "VALUE_REQUIRED", "message": "Required field cannot be null"}
+        {"index": 3, "code": "DUPLICATE_VALUE", "message": "Duplicate value violates unique constraint"}
     ],
     "meta": {
         "total": 4,

@@ -56,6 +56,48 @@ final class AccessFixtures {
         private Visit visit;
     }
 
+    /** Each user only sees their own; cached to prove the cache honours the owner. */
+    @Entity(name = "Diary")
+    @FlashEntity(currentUserField = "ownerId", softDelete = true, cache = true)
+    @FlashSecured(roles = "authenticated", list = "permitAll", ownerField = "ownerId", ownerAdminRoles = "ADMIN",
+            ownerReads = true)
+    public static class Diary {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String title;
+        private String ownerId;
+        private Instant deletedAt;
+    }
+
+    @Entity(name = "DiaryPage")
+    @FlashEntity
+    public static class DiaryPage {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String text;
+        @ManyToOne(fetch = FetchType.LAZY)
+        private Diary diary;
+    }
+
+    @Entity(name = "Member")
+    @FlashEntity
+    public static class Member {
+        @Id
+        private String login;
+    }
+
+    /** Its owner is a relation, and hidden from the answers. */
+    @Entity(name = "Letter")
+    @FlashEntity(lookupField = "code")
+    @FlashSecured(ownerField = "receiver", ownerReads = true)
+    public static class Letter {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        private String code;
+        @ManyToOne(fetch = FetchType.LAZY)
+        private Member receiver;
+    }
+
     /** Everything optional turned off; rate limited to prove the global switch. */
     @Entity(name = "Discreet")
     @FlashEntity(export = false, bulk = false, websocket = false, audit = false, rateLimit = true, rateLimitRequests = 2)

@@ -162,6 +162,8 @@ curl -s http://localhost:8080/api/invoices/42/history | jq .
 
 Field-level changes are **grouped by operation** (same action + timestamp + performedBy) into a single entry with a `changes` object mapping each field to `{from, to}`. Operations without field tracking (e.g., CREATE, DELETE) have `changes: null`.
 
+A change made by an AI agent also has `"via": "mcp: <client>"`, next to the user the agent works for, and `, approved` at the end when a person confirmed it. See [AI Agents](mcp.md).
+
 Entries are always ordered **most recent first**.
 
 Returns `400 Bad Request` if audit is not enabled for the entity.
@@ -456,7 +458,7 @@ Table: `flash_audit_log`
 | `tenant_id`    | VARCHAR(255) | Yes      | Tenant of the request                               |
 | `correlation_id` | VARCHAR(64) | Yes     | Same id as in the logs (see [observability.md](observability.md)) |
 | `ip`           | VARCHAR(45)  | Yes      | Address of the client. Behind a proxy, set `server.forward-headers-strategy` |
-| `user_agent`   | VARCHAR(255) | Yes      | Cut at 255 characters                               |
+| `user_agent`   | VARCHAR(255) | Yes      | Cut at 255 characters. Starts with `mcp: ` for an AI agent |
 | `delivered`    | BOOLEAN      | Yes      | Whether the sink received it, null without a sink   |
 | `seal_number`, `previous_hash`, `hash` | BIGINT, VARCHAR(64) ×2 | Yes | Seal, see [Detecting Tampering](#detecting-tampering) |
 

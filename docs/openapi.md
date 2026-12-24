@@ -12,6 +12,32 @@ FlashAPI automatically generates a complete OpenAPI 3.0.3 specification and serv
 
 The base path (`/api/docs`) is configurable via `flashapi.openapi.docs-path`.
 
+## Description for Interfaces
+
+`GET /api/describe` tells an interface what its user may do. `@flashapi/client` builds its tables, forms and admin panel from it.
+
+```json
+{
+  "data": [{
+    "path": "products",
+    "name": "Product",
+    "key": "id",
+    "operations": ["list", "read", "create", "update", "delete", "restore", "history", "export", "import", "bulk", "realtime"],
+    "fields": [
+      { "name": "name", "type": "string", "maxLength": 80, "read": true, "create": true, "update": true, "required": true },
+      { "name": "categoryId", "type": "integer", "read": false, "create": true, "update": true, "required": false,
+        "relation": { "path": "categories", "key": "id", "expand": "category" } }
+    ]
+  }]
+}
+```
+
+- It follows the same access rules as the routes: an entity, an operation or a relation the user cannot use is not listed. Hidden fields never are.
+- The OpenAPI document describes the whole API to developers. This one answers for one user, and is never cached.
+- A relation key such as `categoryId` has `read: false`: read it with `?expand=category`.
+- A date with `zoned: true` is a moment in time: send it with its zone (`2026-01-05T10:00:00Z`).
+- Remove the route with `flashapi.describe=false`.
+
 ## What Gets Documented
 
 The spec is built from the same `EntityMetadata` used for route registration **plus all detected `@RestController` classes**, so it is always in sync with your actual API:
@@ -20,6 +46,7 @@ The spec is built from the same `EntityMetadata` used for route registration **p
 
 - **CRUD operations** -- GET (list), GET by ID, POST, PUT, DELETE
 - **Pagination parameters** -- `page`, `size`, `sort`, `search`, `expand`
+- **Figures** -- `GET /{entity}/stats?groupBy=&metrics=`
 - **Export endpoint** -- `GET /{entity}/export?format=csv|xlsx|pdf`
 - **Bulk operations** -- POST/PUT/DELETE on `/{entity}/bulk`
 - **Soft delete restore** -- `POST /{entity}/{id}/restore` (when `softDelete = true`)

@@ -1,6 +1,7 @@
 package io.github.hackermanme.flashapi.security;
 
 import io.github.hackermanme.flashapi.registry.EntityFields;
+import io.github.hackermanme.flashapi.tenant.OwnerContext.Reader;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
@@ -198,6 +199,13 @@ public class SecurityEvaluator {
     /** Name of the authenticated user, null when there is none. */
     public String currentActor() {
         return getCurrentPrincipalName();
+    }
+
+    /** The current user, for the entities that only show their records to the owner. */
+    public Reader currentReader() {
+        if (getCurrentPrincipal() == null) return Reader.VISITOR;
+        Object identifier = resolvePrincipalIdentifier();
+        return new Reader(identifier == null ? null : identifier.toString(), Set.copyOf(getCurrentAuthorities()));
     }
 
     /** The same task, seen as run by the current user on whatever thread runs it. */

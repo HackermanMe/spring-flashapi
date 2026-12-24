@@ -59,18 +59,27 @@ final class ExportTexts {
     }
 
     String format(Object value, ExportColumn.Type type) {
-        return switch (value) {
+        return switch (local(value)) {
             case null -> "";
             case Boolean b -> text(b ? "yes" : "no");
             case LocalDate d -> printable(date.format(d));
             case LocalDateTime d -> printable(dateTime.format(d));
-            case Instant i -> printable(dateTime.format(i.atZone(zone)));
-            case OffsetDateTime d -> printable(dateTime.format(d.atZoneSameInstant(zone)));
-            case ZonedDateTime d -> printable(dateTime.format(d.withZoneSameInstant(zone)));
-            case java.sql.Date d -> printable(date.format(d.toLocalDate()));
-            case java.util.Date d -> printable(dateTime.format(d.toInstant().atZone(zone)));
             case Number n when type == ExportColumn.Type.AMOUNT -> amount(n);
             default -> value.toString();
+        };
+    }
+
+    /** Dates without their zone, at the hour of the reader. Any other value as it is. */
+    Object local(Object value) {
+        return switch (value) {
+            case null -> null;
+            case Instant i -> LocalDateTime.ofInstant(i, zone);
+            case OffsetDateTime d -> d.atZoneSameInstant(zone).toLocalDateTime();
+            case ZonedDateTime d -> d.withZoneSameInstant(zone).toLocalDateTime();
+            case java.sql.Date d -> d.toLocalDate();
+            case java.sql.Time t -> t.toLocalTime();
+            case java.util.Date d -> LocalDateTime.ofInstant(d.toInstant(), zone);
+            default -> value;
         };
     }
 

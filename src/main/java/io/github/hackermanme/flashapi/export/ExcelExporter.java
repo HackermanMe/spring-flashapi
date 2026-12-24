@@ -10,8 +10,13 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 /** Rows go to a temporary file as they come: only a window of them stays in memory. */
 final class ExcelExporter {
@@ -20,6 +25,8 @@ final class ExcelExporter {
     private static final int MAX_WIDTH = 60;
     /** Beyond this, Excel rounds numbers: they are written as text. */
     private static final long MAX_EXACT = 1L << 53;
+    /** Excel has no date before this year. */
+    private static final int FIRST_YEAR = 1900;
 
     private ExcelExporter() {}
 
@@ -39,8 +46,10 @@ final class ExcelExporter {
         private final List<ExportColumn<T>> columns;
         private final int[] widths;
         private final CellStyle header;
+        private final Font bold;
         private final CellStyle[] plain;
         private final CellStyle[] strong;
+        private final Map<String, CellStyle> dates = new HashMap<>();
         private SXSSFSheet sheet;
         private int sheets = 0;
         private int line;
@@ -53,7 +62,7 @@ final class ExcelExporter {
             this.header = headerStyle(workbook);
             this.plain = new CellStyle[columns.size()];
             this.strong = new CellStyle[columns.size()];
-            Font bold = workbook.createFont();
+            this.bold = workbook.createFont();
             bold.setBold(true);
             for (int i = 0; i < columns.size(); i++) {
                 plain[i] = cellStyle(workbook, columns.get(i).type());
@@ -67,17 +76,28 @@ final class ExcelExporter {
             openSheet();
             while (rows.hasNext()) {
                 T item = rows.next();
-                CellStyle[] styles = table.emphasized().test(item) ? strong : plain;
+                boolean emphasized = table.emphasized().test(item);
                 Row row = nextRow();
                 for (int i = 0; i < columns.size(); i++) {
-                    Object value = columns.get(i).value().apply(item);
+                    Object value = table.texts().local(columns.get(i).value().apply(item));
                     totals.add(i, value);
-                    set(row.createCell(i), value, styles[i]);
-                    if (line <= STREAMING_WINDOW && value != null) fit(i, value.toString());
+                    String date = dateFormat(value);
+                    set(row.createCell(i), value, date != null ? dateStyle(date, emphasized)
+                            : emphasized ? strong[i] : plain[i]);
+                    if (line <= STREAMING_WINDOW && value != null) fit(i, date != null ? date : value.toString());
                 }
             }
             if (table.hasTotals()) writeTotals(totals);
             closeSheet();
+        }
+
+        private CellStyle dateStyle(String format, boolean emphasized) {
+            return dates.computeIfAbsent(format + emphasized, key -> {
+                CellStyle style = cellStyle(workbook, ExportColumn.Type.DATE);
+                style.setDataFormat(workbook.createDataFormat().getFormat(format));
+                if (emphasized) style.setFont(bold);
+                return style;
+            });
         }
 
         private void writeTotals(ExportTable.Totals<T> totals) {
@@ -123,6 +143,16 @@ final class ExcelExporter {
         }
     }
 
+    /** How a date is shown, or null for any other value. */
+    private static String dateFormat(Object value) {
+        return switch (value) {
+            case LocalDate d when d.getYear() >= FIRST_YEAR -> "yyyy-mm-dd";
+            case LocalDateTime d when d.getYear() >= FIRST_YEAR -> "yyyy-mm-dd hh:mm:ss";
+            case LocalTime t -> "hh:mm:ss";
+            case null, default -> null;
+        };
+    }
+
     private static void set(Cell cell, Object value, CellStyle style) {
         cell.setCellStyle(style);
         switch (value) {
@@ -131,7 +161,14 @@ final class ExcelExporter {
             case BigDecimal n when n.stripTrailingZeros().precision() > 15 -> cell.setCellValue(n.toPlainString());
             case Number n -> cell.setCellValue(n.doubleValue());
             case Boolean b -> cell.setCellValue(b);
-            default -> cell.setCellValue(value.toString());
+            case LocalDate d when d.getYear() >= FIRST_YEAR -> cell.setCellValue(d);
+            case LocalDateTime d when d.getYear() >= FIRST_YEAR -> cell.setCellValue(d);
+            case LocalTime t -> cell.setCellValue(t.toSecondOfDay() / 86_400d);
+            default -> {
+                String text = value.toString();
+                int longest = SpreadsheetVersion.EXCEL2007.getMaxTextLength(); // POI refuses more
+                cell.setCellValue(text.length() > longest ? text.substring(0, longest) : text);
+            }
         }
     }
 

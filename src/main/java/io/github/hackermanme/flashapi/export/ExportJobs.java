@@ -4,6 +4,7 @@ import org.slf4j.MDC;
 import java.util.Map;
 import io.github.hackermanme.flashapi.exception.ErrorCode;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
+import io.github.hackermanme.flashapi.tenant.OwnerContext;
 import io.github.hackermanme.flashapi.tenant.ScopeContext;
 import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
@@ -103,6 +104,7 @@ public final class ExportJobs implements AutoCloseable {
         active.add(job.id());
 
         Scopes scopes = ScopeContext.get();
+        OwnerContext.Reader reader = OwnerContext.get();
         var locale = new SimpleTimeZoneAwareLocaleContext(
                 LocaleContextHolder.getLocale(), LocaleContextHolder.getTimeZone());
         Map<String, String> logContext = MDC.getCopyOfContextMap();
@@ -110,11 +112,13 @@ public final class ExportJobs implements AutoCloseable {
             if (logContext != null) MDC.setContextMap(logContext);
             TenantContext.set(tenant);
             ScopeContext.set(scopes);
+            OwnerContext.set(reader);
             LocaleContextHolder.setLocaleContext(locale);
             try {
                 run(job, work);
             } finally {
                 LocaleContextHolder.resetLocaleContext();
+                OwnerContext.clear();
                 ScopeContext.clear();
                 TenantContext.clear();
                 MDC.clear();

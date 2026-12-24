@@ -81,7 +81,8 @@ public final class EntityFields {
                 && !field.isAnnotationPresent(Transient.class) && !field.getName().startsWith("$$_hibernate");
     }
 
-    private static boolean isLoaded(Object entity, String name) {
+    /** Whether the attribute has its value, or is still to be read from the database. */
+    public static boolean isLoaded(Object entity, String name) {
         return !(interceptor(entity) instanceof BytecodeLazyAttributeInterceptor lazy) || lazy.isAttributeLoaded(name);
     }
 

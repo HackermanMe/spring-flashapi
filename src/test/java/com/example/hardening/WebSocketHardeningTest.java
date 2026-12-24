@@ -61,6 +61,10 @@ class WebSocketHardeningTest {
     private int port;
 
     private List<String> subscribe(WebSocketHttpHeaders headers) throws Exception {
+        return subscribe(headers, "/topic/entities");
+    }
+
+    private List<String> subscribe(WebSocketHttpHeaders headers, String... topics) throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         WebSocketSession session = new StandardWebSocketClient().execute(new TextWebSocketHandler() {
             @Override
@@ -68,7 +72,9 @@ class WebSocketHardeningTest {
                 received.add(message.getPayload());
             }
         }, headers, URI.create("ws://localhost:" + port + "/api/ws")).get(5, TimeUnit.SECONDS);
-        session.sendMessage(new TextMessage("{\"action\":\"subscribe\",\"topic\":\"/topic/entities\"}"));
+        for (String topic : topics) {
+            session.sendMessage(new TextMessage("{\"action\":\"subscribe\",\"topic\":\"" + topic + "\"}"));
+        }
         return received;
     }
 
@@ -94,6 +100,23 @@ class WebSocketHardeningTest {
 
         assertThat(boss).anyMatch(m -> m.contains("Payroll"));
         assertThat(anonymous).noneMatch(m -> m.contains("Payroll"));
+    }
+
+    @Test
+    void anEventReachesTheTopicOfItsPathOnce() throws Exception {
+        WebSocketHttpHeaders admin = new WebSocketHttpHeaders();
+        admin.add("Authorization", BOSS);
+        List<String> byPath = subscribe(admin, "/topic/payrolls");
+        List<String> byBoth = subscribe(admin, "/topic/payrolls", "/topic/payroll", "/topic/entities");
+        List<String> other = subscribe(admin, "/topic/documents");
+        Thread.sleep(300);
+
+        post("/api/payrolls", "{\"amount\":\"1234\"}", "Authorization", BOSS);
+        Thread.sleep(700);
+
+        assertThat(byPath).hasSize(1).first().asString().contains("\"path\":\"payrolls\"", "\"entity\":\"Payroll\"");
+        assertThat(byBoth).hasSize(1);
+        assertThat(other).isEmpty();
     }
 
     @Test
@@ -132,6 +155,30 @@ class WebSocketHardeningTest {
         assertThat(n).anyMatch(m -> m.contains("ws-visit"));
         assertThat(s).noneMatch(m -> m.contains("ws-visit"));
         assertThat(none).noneMatch(m -> m.contains("ws-visit"));
+    }
+
+    @Test
+    void eventsOfAnOwnedRecordOnlyReachItsOwnerAndTheAdmins() throws Exception {
+        String login = "Basic " + Base64.getEncoder().encodeToString("alice:pw".getBytes());
+        WebSocketHttpHeaders owner = new WebSocketHttpHeaders();
+        owner.add("Authorization", login);
+        WebSocketHttpHeaders other = new WebSocketHttpHeaders();
+        other.add("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:pw".getBytes()));
+        WebSocketHttpHeaders admin = new WebSocketHttpHeaders();
+        admin.add("Authorization", BOSS);
+        List<String> alice = subscribe(owner);
+        List<String> bob = subscribe(other);
+        List<String> boss = subscribe(admin);
+        List<String> anonymous = subscribe(new WebSocketHttpHeaders());
+        Thread.sleep(300);
+
+        post("/api/diaries", "{\"title\":\"ws-diary\"}", "Authorization", login);
+        Thread.sleep(700);
+
+        assertThat(alice).anyMatch(m -> m.contains("ws-diary"));
+        assertThat(boss).anyMatch(m -> m.contains("ws-diary"));
+        assertThat(bob).noneMatch(m -> m.contains("ws-diary"));
+        assertThat(anonymous).noneMatch(m -> m.contains("ws-diary"));
     }
 
     @Test
