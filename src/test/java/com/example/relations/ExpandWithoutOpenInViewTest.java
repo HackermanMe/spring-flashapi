@@ -46,6 +46,7 @@ class ExpandWithoutOpenInViewTest {
     private Long order;
     private Long customer;
     private Long other;
+    private Long basket;
     private Long parcel;
 
     /** As many customers as orders, so that one query per row shows. */
@@ -53,7 +54,7 @@ class ExpandWithoutOpenInViewTest {
     void aShop() {
         transaction.executeWithoutResult(status -> {
             for (String entity : List.of("Parcel", "ShopOrder", "Customer", "Region", "Label", "Invoice", "Contract",
-                    "Wish")) {
+                    "Wish", "Basket", "Person")) {
                 em.createQuery("from " + entity, Object.class).getResultList().forEach(em::remove);
                 em.flush();
             }
@@ -86,6 +87,11 @@ class ExpandWithoutOpenInViewTest {
                 customer = buyer.id;
                 parcel = sent.id;
             }
+            Person ann = new Person();
+            ann.login = "ann";
+            Basket mine = saved(new Basket());
+            mine.owner = saved(ann);
+            basket = mine.id;
         });
     }
 
@@ -190,6 +196,15 @@ class ExpandWithoutOpenInViewTest {
 
         assertThat(raw(get(url).with(user("ann").roles("ADMIN")).header("X-Tenant-Id", "acme"), 200))
                 .contains("99.90", "acme only", "for ann only").doesNotContain("bad payer");
+    }
+
+    @Test
+    void theOwnerCanBeALazyRelation() throws Exception {
+        String url = "/api/baskets/" + basket;
+        send(put(url).content("{\"name\":\"x\"}").with(user("bob")), 403);
+        assertThat(send(put(url).content("{\"name\":\"x\"}").with(user("ann")), 200).at("/data/name").asText()).isEqualTo("x");
+        assertThat(send(get(url + "?expand=owner").with(user("bob")), 200).at("/data/owner/login").asText()).isEqualTo("ann");
+        raw(delete(url).with(user("ann")), 204);
     }
 
     // --- the other ways to the same records ---

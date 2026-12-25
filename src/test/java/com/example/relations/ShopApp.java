@@ -95,6 +95,22 @@ public class ShopApp {
         @ManyToOne(fetch = FetchType.LAZY) Wish wish;
     }
 
+    @Entity(name = "Person")
+    @FlashEntity
+    public static class Person {
+        @Id String login;
+    }
+
+    /** Its owner is a relation. */
+    @Entity(name = "Basket")
+    @FlashEntity
+    @FlashSecured(ownerField = "owner")
+    public static class Basket {
+        @Id @GeneratedValue Long id;
+        String name;
+        @ManyToOne(fetch = FetchType.LAZY) Person owner;
+    }
+
     /** Read by a service of the application, which also writes when it reads. */
     @Entity(name = "Parcel")
     @FlashEntity

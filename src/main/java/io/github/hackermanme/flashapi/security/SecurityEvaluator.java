@@ -6,6 +6,7 @@ import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import org.hibernate.proxy.HibernateProxy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -226,6 +227,8 @@ public class SecurityEvaluator {
 
     private Object extractOwnerIdentifier(EntityMetadata metadata, Object ownerValue) throws IllegalAccessException {
         if (metadata.ownerFieldIsRelation()) {
+            // known without loading the owner, which the closed session of the record could not do
+            if (ownerValue instanceof HibernateProxy proxy) return proxy.getHibernateLazyInitializer().getIdentifier();
             Field idField = findIdField(ownerValue.getClass());
             if (idField == null) {
                 return null;
