@@ -280,16 +280,15 @@ public final class FlashController {
         }
 
         Pageable pageable = buildPageable(page, size, sortParam);
-        Page<Object> result = customService != null
-                ? customService.list(pageable, mutable).map(e -> (Object) e)
-                : crudService.list(metadata, pageable, mutable);
-
-        List<Map<String, Object>> data = result.getContent().stream()
-                .map(e -> serialize(e, expandFields, selectedFields))
-                .toList();
+        Page<Map<String, Object>> result = reading(expandFields, () -> {
+            Page<Object> records = customService != null
+                    ? customService.list(pageable, mutable).map(e -> (Object) e)
+                    : crudService.list(metadata, pageable, mutable);
+            return records.map(e -> serialize(e, expandFields, selectedFields));
+        });
 
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("data", data);
+        response.put("data", result.getContent());
         response.put("meta", Map.of(
                 "page", result.getNumber(),
                 "size", result.getSize(),
@@ -341,8 +340,8 @@ public final class FlashController {
             }
         }
 
-        Object entity = find(id).orElseThrow(this::notFound);
-        Map<String, Object> response = Map.of("data", serialize(entity, expandFields, selectedFields));
+        Map<String, Object> response = Map.of("data", reading(expandFields,
+                () -> serialize(find(id).orElseThrow(this::notFound), expandFields, selectedFields)));
         if (expandFields.isEmpty() && selectedFields.isEmpty()) {
             cacheManager.putInCache(metadata, cacheKey("id:" + id), response);
         }
@@ -684,6 +683,10 @@ public final class FlashController {
     void requireKnownFilters(Set<String> names) {
         // a custom read service may know filters that are not attributes
         if (customService == null) crudService.requireKnownFilters(metadata, names);
+    }
+
+    private <R> R reading(Set<String> expandFields, Supplier<R> read) {
+        return expandFields.isEmpty() ? read.get() : crudService.withRelations(read);
     }
 
     private Map<String, Object> serialize(Object entity, Set<String> expandFields, Set<String> selectedFields) {

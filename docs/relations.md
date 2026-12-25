@@ -355,20 +355,34 @@ Each order in the array excludes its `customer` field. No circular reference is 
 
 ---
 
-## N+1 Query Mitigation Strategies
+## How Many Queries
 
-### The problem
-
-FlashAPI does NOT override your JPA fetch strategy. If a relation is `LAZY` (the JPA default for `@OneToMany`/`@ManyToMany`), expanding it on a list endpoint triggers one additional query per entity in the result set:
+A relation that is asked for is loaded for the whole page, not record by record. With `?expand=category`, a list of 20 products costs one more query than without it:
 
 ```
-SELECT * FROM products WHERE ... LIMIT 20          -- 1 query
-SELECT * FROM categories WHERE id = ?              -- repeated 20 times (N+1)
+SELECT * FROM products WHERE ... LIMIT 20                 -- the page
+SELECT * FROM categories WHERE id IN (?, ?, ...)          -- all their categories
 ```
+
+Each other relation, collections included, costs one more query. Past 100 records, it is one per 100 records.
+
+The answers and the number of queries are the same with `spring.jpa.open-in-view=false`.
+
+You can change these numbers. When `hibernate.default_batch_fetch_size` or `@BatchSize` is set, FlashAPI keeps your value:
+
+```yaml
+spring:
+  jpa:
+    properties:
+      hibernate:
+        default_batch_fetch_size: 16
+```
+
+The strategies below save the additional query itself. Few applications need them.
 
 ### Strategy 1: Eager fetch for small, frequently-expanded `@ManyToOne`
 
-If the related table is small (categories, statuses, types), eager fetch eliminates the N+1:
+If the related table is small (categories, statuses, types), eager fetch reads it with the record:
 
 ```java
 @ManyToOne(fetch = FetchType.EAGER)
@@ -401,33 +415,7 @@ Then in a custom repository:
 List<Product> findAll(Specification<Product> spec, Pageable pageable);
 ```
 
-### Strategy 3: Batch fetching (Hibernate-specific)
-
-Configure Hibernate to fetch lazy associations in batches rather than one at a time:
-
-#### application.yml
-
-```yaml
-spring:
-  jpa:
-    properties:
-      hibernate:
-        default_batch_fetch_size: 16
-```
-
-#### application.properties
-
-```properties
-spring.jpa.properties.hibernate.default_batch_fetch_size=16
-```
-
-This converts N+1 into N/16+1 queries. For 20 products, instead of 20 category queries, Hibernate issues 2 queries fetching 16 + 4 categories using `WHERE id IN (?, ?, ...)`.
-
-### Strategy 4: Keep LAZY and accept N+1 for small page sizes
-
-With `defaultPageSize = 20`, the N+1 cost is 21 queries. On a local database with sub-millisecond latency, this is often acceptable (< 10ms total). Measure before optimizing.
-
-### Strategy 5: Custom service with JOIN FETCH
+### Strategy 3: Custom service with JOIN FETCH
 
 For full control, implement a custom service that uses a JPQL join fetch:
 
@@ -440,17 +428,13 @@ public class ProductService implements FlashCrudOperations<Product, Long> {
 
     @Override
     public Page<Product> list(Pageable pageable, Map<String, String> filters) {
-        // JOIN FETCH eliminates N+1 entirely
+        // JOIN FETCH reads the categories with the products
         var query = em.createQuery(
             "SELECT p FROM Product p JOIN FETCH p.category WHERE ...", Product.class);
         // ...
     }
 }
 ```
-
-### Recommendation
-
-For most applications, **Strategy 3 (batch fetching)** provides the best tradeoff: zero code changes, works globally, and reduces N+1 to a manageable constant.
 
 ---
 
@@ -560,7 +544,7 @@ No. Embedded objects are scalar fields and are always included in the response. 
 Not via configuration. All detected JPA relations are expandable. To hide a relation entirely, mark the field with `@JsonIgnore` or use a DTO projection via a custom service.
 
 **Q: Is there a performance difference between expanding on list vs. detail endpoints?**  
-Yes. On a detail endpoint (`GET /api/products/1?expand=category`), there is at most one additional query. On a list endpoint (`GET /api/products?expand=category`), the N+1 problem applies -- see "N+1 Query Mitigation Strategies" above.
+Yes. On a detail endpoint (`GET /api/products/1?expand=category`), there is at most one additional query. On a list endpoint (`GET /api/products?expand=category`), there is one for the whole page. See "How Many Queries" above.
 
 **Q: Does expanding affect the `meta` pagination object?**  
 No. The `meta` object always reflects the paginated result of the root entity. Expanded relations are nested within each item in `data` and do not affect counts or page sizes.

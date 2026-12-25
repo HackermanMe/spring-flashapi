@@ -22,6 +22,7 @@ import io.github.hackermanme.flashapi.tenant.TenantHandler;
 import io.github.hackermanme.flashapi.webhook.WebhookDispatcher;
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Lob;
@@ -31,6 +32,7 @@ import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
 import jakarta.persistence.metamodel.SingularAttribute;
+import org.hibernate.Session;
 import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -41,6 +43,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.jpa.EntityManagerFactoryUtils;
+import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -69,6 +73,7 @@ public class GenericCrudService {
 
     private static final Logger log = LoggerFactory.getLogger(GenericCrudService.class);
     private static final int READ_BATCH_SIZE = 500;
+    private static final int RELATION_BATCH_SIZE = 100;
 
     private final EntityManager entityManager;
     private final AuditService auditService;
@@ -178,6 +183,37 @@ public class GenericCrudService {
             // the request may go on with the same session: it must read the real state again
             entityManager.clear();
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        }
+    }
+
+    /**
+     * Reads records and then their lazy relations, with one session from end to end, even when
+     * {@code spring.jpa.open-in-view} is off. A transaction around both would do too, but the service of an
+     * application that writes when it reads would lose its changes in it.
+     */
+    public <R> R withRelations(Supplier<R> read) {
+        EntityManagerFactory factory = entityManager.getEntityManagerFactory();
+        if (TransactionSynchronizationManager.hasResource(factory)) return inBatches(read);
+        EntityManager session = factory.createEntityManager();
+        TransactionSynchronizationManager.bindResource(factory, new EntityManagerHolder(session));
+        try {
+            return inBatches(read);
+        } finally {
+            TransactionSynchronizationManager.unbindResource(factory);
+            EntityManagerFactoryUtils.closeEntityManager(session);
+        }
+    }
+
+    /** Hibernate loads a relation for many records at a time, instead of one query for each. */
+    private <R> R inBatches(Supplier<R> read) {
+        Session session = entityManager.unwrap(Session.class);
+        int configured = session.getFetchBatchSize();
+        if (configured > 1) return read.get();
+        session.setFetchBatchSize(RELATION_BATCH_SIZE);
+        try {
+            return read.get();
+        } finally {
+            session.setFetchBatchSize(configured);
         }
     }
 
