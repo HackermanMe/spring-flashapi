@@ -1,19 +1,30 @@
 package io.github.hackermanme.flashapi.registry;
 
+import jakarta.persistence.Basic;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Transient;
 import org.hibernate.Hibernate;
 import org.hibernate.bytecode.enhance.spi.interceptor.BytecodeLazyAttributeInterceptor;
 import org.hibernate.bytecode.enhance.spi.interceptor.LazyAttributeLoadingInterceptor;
+import org.hibernate.collection.spi.PersistentCollection;
 import org.hibernate.engine.spi.PersistentAttributeInterceptable;
 import org.hibernate.engine.spi.SelfDirtinessTracker;
 import org.springframework.util.ReflectionUtils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Reads and writes the fields of an entity. Reflection alone is not enough with a lazy proxy, nor with
@@ -34,6 +45,39 @@ public final class EntityFields {
             }
         }
         return field.get(real);
+    }
+
+    /** The attributes of a record, to give outside: nothing in them needs the session, or another thread, any more. */
+    public static Map<String, Object> values(Iterable<FieldMetadata> fields, Object entity) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (FieldMetadata field : fields) {
+            try {
+                values.put(field.name(), detached(read(field.javaField(), entity)));
+            } catch (IllegalAccessException e) {
+                values.put(field.name(), null);
+            }
+        }
+        return values;
+    }
+
+    /** A collection of Hibernate reads its content on first use, with the session of its record. */
+    public static Object detached(Object value) {
+        if (!(value instanceof PersistentCollection<?>)) return value;
+        return switch (value) {
+            case SortedMap<?, ?> map -> new TreeMap<>(map);
+            case Map<?, ?> map -> new LinkedHashMap<>(map);
+            case SortedSet<?> set -> new TreeSet<>(set);
+            case Set<?> set -> new LinkedHashSet<>(set);
+            case Collection<?> list -> new ArrayList<>(list);
+            default -> value;
+        };
+    }
+
+    /** Whether Hibernate may leave the attribute out when it reads the record. */
+    public static boolean isReadLater(FieldMetadata field) {
+        ElementCollection list = field.javaField().getAnnotation(ElementCollection.class);
+        Basic basic = field.javaField().getAnnotation(Basic.class);
+        return list != null && list.fetch() == FetchType.LAZY || basic != null && basic.fetch() == FetchType.LAZY;
     }
 
     public static void write(Field field, Object entity, Object value) throws IllegalAccessException {
@@ -81,7 +125,8 @@ public final class EntityFields {
                 && !field.isAnnotationPresent(Transient.class) && !field.getName().startsWith("$$_hibernate");
     }
 
-    private static boolean isLoaded(Object entity, String name) {
+    /** Whether the attribute has its value, or is still to be read from the database. */
+    public static boolean isLoaded(Object entity, String name) {
         return !(interceptor(entity) instanceof BytecodeLazyAttributeInterceptor lazy) || lazy.isAttributeLoaded(name);
     }
 

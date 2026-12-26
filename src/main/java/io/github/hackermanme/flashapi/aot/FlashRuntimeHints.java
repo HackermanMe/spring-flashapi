@@ -6,11 +6,13 @@ import java.util.Map;
 import io.github.hackermanme.flashapi.audit.AuditChain;
 import io.github.hackermanme.flashapi.audit.AuditEntry;
 import io.github.hackermanme.flashapi.controller.AuditEndpoint;
+import io.github.hackermanme.flashapi.controller.DescribeEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportEndpoint;
 import io.github.hackermanme.flashapi.controller.ExportJobsEndpoint;
 import io.github.hackermanme.flashapi.controller.FlashBulkEndpointHandler;
 import io.github.hackermanme.flashapi.controller.FlashEndpointHandler;
 import io.github.hackermanme.flashapi.controller.ImportEndpoint;
+import io.github.hackermanme.flashapi.controller.McpEndpoint;
 import io.github.hackermanme.flashapi.dashboard.DashboardController;
 import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.openapi.OpenApiController;
@@ -28,7 +30,7 @@ final class FlashRuntimeHints implements RuntimeHintsRegistrar {
     /** Their routes are registered by hand: Spring does not see these classes as controllers. */
     static final List<Class<?>> ENDPOINTS = List.of(FlashEndpointHandler.class, FlashBulkEndpointHandler.class,
             ExportEndpoint.class, ExportJobsEndpoint.class, ImportEndpoint.class, AuditEndpoint.class,
-            OpenApiController.class, DashboardController.class);
+            McpEndpoint.class, DescribeEndpoint.class, OpenApiController.class, DashboardController.class);
 
     /** Looked for by name, to know which optional dependencies are there. */
     static final List<String> OPTIONAL = List.of(
@@ -48,9 +50,10 @@ final class FlashRuntimeHints implements RuntimeHintsRegistrar {
 
         new BindingReflectionHintsRegistrar().registerReflectionHints(hints.reflection(), AuditEntry.class,
                 AuditChain.Report.class, ErrorMessages.FieldError.class, WebhookEvent.class);
-        // private records, written to Redis
+        // private records, written as JSON
         Map.of("org.springframework.data.redis.core.StringRedisTemplate", "redis.RedisIdempotencyStore$Entry",
-                "org.springframework.web.socket.WebSocketSession", "websocket.FlashWebSocketHandler$Event")
+                "org.springframework.web.socket.WebSocketSession", "websocket.FlashWebSocketHandler$Event",
+                "org.springframework.web.servlet.DispatcherServlet", "controller.McpApprovals$Pending")
                 .forEach((needed, name) -> {
                     if (!ClassUtils.isPresent(needed, classLoader)) return;
                     hints.reflection().registerType(TypeReference.of("io.github.hackermanme.flashapi." + name),

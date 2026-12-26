@@ -7,12 +7,16 @@ import io.github.hackermanme.flashapi.autoconfigure.FlashProperties;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.registry.FieldMetadata;
+import io.github.hackermanme.flashapi.registry.ManyToOneDescriptor;
+import io.github.hackermanme.flashapi.service.GenericCrudService;
+import io.github.hackermanme.flashapi.service.StatsPlan;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.function.Predicate;
 
 public final class OpenApiGenerator {
 
@@ -21,10 +25,10 @@ public final class OpenApiGenerator {
     private final List<ControllerEndpoint> controllerEndpoints;
     private final Extras extras;
 
-    /** The endpoints that do not belong to an entity. */
+    /** The endpoints that do not belong to an entity, and the entities that give their figures. */
     public record Extras(List<ExportDataset<?>> exports, List<ImportDataset> imports, boolean exportJobs,
-                         boolean auditVerification) {
-        static final Extras NONE = new Extras(List.of(), List.of(), false, false);
+                         boolean auditVerification, Predicate<EntityMetadata> stats) {
+        static final Extras NONE = new Extras(List.of(), List.of(), false, false, entity -> false);
     }
 
     public OpenApiGenerator(FlashProperties properties, List<EntityMetadata> entities) {
@@ -60,6 +64,7 @@ public final class OpenApiGenerator {
         }
 
         spec.put("paths", paths);
+        spec.put("x-flashapi", Map.of("entities", describeEntities()));
         spec.put("components", Map.of("schemas", schemas, "responses", Map.of("Problem", Map.of(
                 "description", "The request is refused (RFC 9457)",
                 "content", Map.of("application/problem+json", Map.of("schema", ref("Problem")))))));
@@ -298,6 +303,11 @@ public final class OpenApiGenerator {
                 "parameters", parameters, "responses", Map.of("200", Map.of("description", result))));
     }
 
+    private static Map<String, Object> queryParam(String name, String description) {
+        return Map.of("name", name, "in", "query", "required", false,
+                "schema", Map.of("type", "string"), "description", description);
+    }
+
     private static Map<String, Object> formatParam() {
         return Map.of("name", "format", "in", "query", "required", true,
                 "schema", Map.of("type", "string", "enum", List.of("csv", "xlsx", "pdf")));
@@ -363,6 +373,9 @@ public final class OpenApiGenerator {
             }
             if (meta.exportEnabled() && meta.isOperationAllowed(CrudOperation.LIST)) {
                 paths.put(collectionPath + "/export", buildExportOperation(meta));
+            }
+            if (extras.stats().test(meta)) {
+                paths.put(collectionPath + "/stats", buildStatsOperation(meta));
             }
             if (properties.getImport().isEnabled() && meta.importable()
                     && meta.isOperationAllowed(CrudOperation.CREATE)) {
@@ -498,12 +511,45 @@ public final class OpenApiGenerator {
                 "summary", "Export " + meta.entityName(),
                 "operationId", "export" + meta.entityName(),
                 "tags", List.of(meta.entityName()),
-                "parameters", List.of(formatParam()),
+                "parameters", List.of(formatParam(),
+                        queryParam("fields", "Columns to export, comma-separated, in that order"),
+                        queryParam("search", "Same as in the list, like the filters and the sort"),
+                        queryParam("sort", "field,asc or field,desc")),
                 "responses", Map.of(
                         "200", Map.of("description", "File download")
                 )
         ));
         return op;
+    }
+
+    private Map<String, Object> buildStatsOperation(EntityMetadata meta) {
+        Map<String, Object> figures = Map.of("type", "object",
+                "additionalProperties", Map.of("type", "number", "nullable", true));
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("group", Map.of("nullable", true, "description", "Not there without groupBy"));
+        row.put("count", Map.of("type", "integer"));
+        for (String function : List.of("sum", "avg", "min", "max")) row.put(function, figures);
+        Map<String, Object> answer = Map.of("type", "object", "required", List.of("data", "meta"), "properties", Map.of(
+                "data", Map.of("type", "array", "items",
+                        Map.of("type", "object", "required", List.of("count"), "properties", row)),
+                "meta", Map.of("type", "object", "required", List.of("total", "truncated"), "properties", Map.of(
+                        "total", Map.of("type", "integer"), "truncated", Map.of("type", "boolean")))));
+        return Map.of("get", Map.of(
+                "summary", "Figures about " + meta.entityName() + ": how many, sums, averages, per group",
+                "operationId", "stats" + meta.entityName(),
+                "tags", List.of(meta.entityName()),
+                "parameters", List.of(
+                        queryParam("groupBy", "One of " + String.join(", ", StatsPlan.groupable(meta))
+                                + ". A date is cut with :day, :month or :year"),
+                        queryParam("metrics", "Comma-separated. Available: "
+                                + String.join(", ", StatsPlan.metricNames(meta))),
+                        queryParam("sort", "count, group or one of the metrics, then ,asc or ,desc"),
+                        Map.of("name", "size", "in", "query", "required", false, "description", "The most groups to give",
+                                "schema", Map.of("type", "integer", "minimum", 1, "maximum", StatsPlan.MAX_GROUPS,
+                                        "default", StatsPlan.DEFAULT_GROUPS)),
+                        queryParam("search", "Same as in the list, like the filters")),
+                "responses", Map.of("200", Map.of("description", "One row per group", "content", jsonContent(answer)))
+        ));
     }
 
     private Map<String, Object> buildBulkOperations(EntityMetadata meta) {
@@ -578,9 +624,28 @@ public final class OpenApiGenerator {
         return params;
     }
 
+    /** What a generator of typed clients needs and OpenAPI has no word for. */
+    private Map<String, Object> describeEntities() {
+        Map<String, Object> described = new LinkedHashMap<>();
+        for (EntityMetadata meta : entities) {
+            Map<String, Object> entity = new LinkedHashMap<>();
+            entity.put("schema", meta.entityName());
+            entity.put("create", meta.entityName() + "CreateInput");
+            entity.put("update", meta.entityName() + "UpdateInput");
+            entity.put("key", meta.hasCustomLookupField() ? meta.lookupFieldName() : meta.idFieldName());
+            entity.put("operations", java.util.stream.Stream.of(CrudOperation.LIST, CrudOperation.READ,
+                            CrudOperation.CREATE, CrudOperation.UPDATE, CrudOperation.DELETE)
+                    .filter(meta::isOperationAllowed).map(op -> op.name().toLowerCase(Locale.ROOT)).toList());
+            entity.put("filters", GenericCrudService.filterNames(meta));
+            described.put(meta.path(), entity);
+        }
+        return described;
+    }
+
     private Map<String, Object> buildSchemas() {
         Map<String, Object> schemas = new LinkedHashMap<>();
         for (EntityMetadata meta : entities) {
+            schemas.put(meta.entityName(), buildEntitySchema(meta));
             schemas.put(meta.entityName() + "Response", buildResponseSchema(meta));
             schemas.put(meta.entityName() + "ListResponse", buildListResponseSchema(meta));
             schemas.put(meta.entityName() + "CreateInput", buildInputSchema(meta, true));
@@ -593,7 +658,7 @@ public final class OpenApiGenerator {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("properties", Map.of(
-                "data", buildEntitySchema(meta)
+                "data", ref(meta.entityName())
         ));
         return schema;
     }
@@ -602,7 +667,7 @@ public final class OpenApiGenerator {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("properties", Map.of(
-                "data", Map.of("type", "array", "items", buildEntitySchema(meta)),
+                "data", Map.of("type", "array", "items", ref(meta.entityName())),
                 "meta", Map.of("type", "object", "properties", Map.of(
                         "page", Map.of("type", "integer"),
                         "size", Map.of("type", "integer"),
@@ -621,6 +686,7 @@ public final class OpenApiGenerator {
             props.put(field.name(), fieldSchema(field));
         }
         schema.put("properties", props);
+        schema.put("required", List.copyOf(props.keySet())); // always there, sometimes null
         return schema;
     }
 
@@ -637,6 +703,14 @@ public final class OpenApiGenerator {
                 required.add(field.name());
             }
         }
+        for (ManyToOneDescriptor relation : meta.manyToOneDescriptors()) {
+            if (relation.relationField().getName().equals(meta.currentUserFieldName())) continue;
+            Map<String, Object> reference = typeSchema(relation.targetIdType());
+            if (!relation.required()) reference.put("nullable", true);
+            if (props.putIfAbsent(relation.fkFieldName(), reference) == null && relation.required() && forCreate) {
+                required.add(relation.fkFieldName());
+            }
+        }
         schema.put("properties", props);
         if (!required.isEmpty()) {
             schema.put("required", required);
@@ -644,52 +718,55 @@ public final class OpenApiGenerator {
         return schema;
     }
 
-    private Map<String, Object> fieldSchema(FieldMetadata field) {
-        Map<String, Object> schema = new LinkedHashMap<>();
-        String type = mapJavaType(field.type());
-        String format = mapJavaFormat(field.type());
-        schema.put("type", type);
-        if (format != null) {
-            schema.put("format", format);
-        }
-        if (field.type().isEnum()) {
-            List<String> values = new ArrayList<>();
-            for (Object constant : field.type().getEnumConstants()) {
-                values.add(((Enum<?>) constant).name());
-            }
-            schema.put("enum", values);
-        }
+    public static Map<String, Object> fieldSchema(FieldMetadata field) {
+        Map<String, Object> schema = typeSchema(field.type());
         if (field.maxLength() != null) {
             schema.put("maxLength", field.maxLength());
         }
-        if (field.nullable()) {
+        if (field.nullable() && !field.primaryKey()) {
             schema.put("nullable", true);
         }
         return schema;
     }
 
-    private String mapJavaType(Class<?> type) {
+    public static Map<String, Object> typeSchema(Class<?> type) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", mapJavaType(type));
+        String format = mapJavaFormat(type);
+        if (format != null) schema.put("format", format);
+        if (type.isEnum()) {
+            schema.put("enum", Arrays.stream(type.getEnumConstants()).map(c -> ((Enum<?>) c).name()).toList());
+        }
+        if ("array".equals(schema.get("type"))) schema.put("items", Map.of());
+        return schema;
+    }
+
+    private static String mapJavaType(Class<?> type) {
         if (type == String.class) return "string";
         if (type == Integer.class || type == int.class) return "integer";
         if (type == Long.class || type == long.class) return "integer";
+        if (type == Short.class || type == short.class || type == java.math.BigInteger.class) return "integer";
         if (type == Double.class || type == double.class) return "number";
         if (type == Float.class || type == float.class) return "number";
         if (type == BigDecimal.class) return "number";
         if (type == Boolean.class || type == boolean.class) return "boolean";
         if (type == UUID.class) return "string";
-        if (type == LocalDate.class || type == LocalDateTime.class || type == OffsetDateTime.class) return "string";
-        if (type.isEnum()) return "string";
+        if (java.time.temporal.Temporal.class.isAssignableFrom(type)) return "string";
+        if (type.isEnum() || type == byte[].class) return "string";
+        if (type.isArray() || Collection.class.isAssignableFrom(type)) return "array";
         return "object";
     }
 
-    private String mapJavaFormat(Class<?> type) {
+    private static String mapJavaFormat(Class<?> type) {
         if (type == Long.class || type == long.class) return "int64";
         if (type == Integer.class || type == int.class) return "int32";
         if (type == Float.class || type == float.class) return "float";
         if (type == Double.class || type == double.class) return "double";
         if (type == UUID.class) return "uuid";
         if (type == LocalDate.class) return "date";
-        if (type == LocalDateTime.class || type == OffsetDateTime.class) return "date-time";
+        if (type == LocalDateTime.class || type == OffsetDateTime.class || type == java.time.ZonedDateTime.class
+                || type == java.time.Instant.class) return "date-time";
+        if (type == java.time.LocalTime.class) return "time";
         return null;
     }
 

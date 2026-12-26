@@ -199,7 +199,7 @@ class ImportTest {
         send("?mode=partial&report=csv", "code,label\nA1,Pen\nA1,Twin\nA2,\nA3,Ink\n")
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Disposition", containsString("attachment")))
-                .andExpect(content().string(allOf(startsWith("﻿row,column,message\r\n3,,"), containsString("\r\n4,label,"))));
+                .andExpect(content().string(allOf(startsWith("﻿row,column,message\r\n3,code,"), containsString("\r\n4,label,"))));
         assertThat(jdbc.queryForList("select code from article order by code", String.class)).containsExactly("A1", "A3");
     }
 

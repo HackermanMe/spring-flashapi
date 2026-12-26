@@ -113,6 +113,12 @@ public @interface FlashEntity {
     /** Send WebSocket events when records change. */
     boolean websocket() default true;
 
+    /**
+     * What AI agents may do with this entity, once {@code flashapi.mcp.enabled=true}: among the allowed
+     * operations, and always with the rights of the user they work for. {@code {}} hides the entity from them.
+     */
+    String[] mcp() default {"LIST", "READ", "CREATE", "UPDATE", "DELETE"};
+
     /** Maximum records allowed (0 = unlimited). */
     long maxRecords() default 0;
 }

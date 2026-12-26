@@ -127,6 +127,24 @@ public class Post {
 - **CREATE/LIST/READ**: Any authenticated user (from `roles`)
 - **UPDATE/DELETE**: Only if `post.ownerId == currentUser.getName()`
 
+### Private Records
+
+`ownerField` alone protects the writes: everyone who may read posts sees all of them. Add `ownerReads` when a record is the business of its owner only:
+
+```java
+@FlashSecured(
+    ownerField = "ownerId",
+    ownerReads = true,
+    ownerAdminRoles = "SUPPORT"   // these users still see everything
+)
+```
+
+- Lists, searches, exports, history, expanded relations, relation filters and WebSocket events only show each user their own records. The cache never serves one user's list to another.
+- For everybody else the record does not exist: reads and writes answer 404, not 403.
+- A record without an owner is only visible to `ownerAdminRoles`. Fill the owner in with `@FlashEntity(currentUserField)`.
+- Your own controllers need `@FlashRoute`, as for tenants. Jobs, which have no user, see everything.
+- A `@FlashService` that also reads (`FlashCrudOperations`) is refused at startup, because FlashAPI cannot restrict its queries. Implement `FlashWriteOperations` to keep the generated reads.
+
 ### With @ManyToOne Relation
 
 ```java

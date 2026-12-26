@@ -53,8 +53,8 @@ Clients send JSON messages to manage subscriptions:
 
 ```json
 {"action": "subscribe", "topic": "/topic/entities"}
-{"action": "subscribe", "topic": "/topic/product"}
-{"action": "unsubscribe", "topic": "/topic/product"}
+{"action": "subscribe", "topic": "/topic/products"}
+{"action": "unsubscribe", "topic": "/topic/products"}
 ```
 
 ### Topics
@@ -62,9 +62,10 @@ Clients send JSON messages to manage subscriptions:
 | Topic | Description |
 |-------|-------------|
 | `/topic/entities` | All CRUD events across all entities |
-| `/topic/{entity}` | Events for a specific entity (lowercase name) |
+| `/topic/{path}` | Events of one entity, named by its path (`/topic/products`) |
+| `/topic/{entity}` | The same, named by the class in lowercase (`/topic/product`) |
 
-A client can subscribe to multiple topics simultaneously.
+A client can subscribe to several topics, and receives an event once even when several of them match.
 
 ## Event Format (Server → Client)
 
@@ -72,6 +73,7 @@ A client can subscribe to multiple topics simultaneously.
 {
   "type": "ENTITY_CREATED",
   "entity": "Product",
+  "path": "products",
   "data": {
     "id": 1,
     "name": "Laptop",
@@ -143,6 +145,19 @@ public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         .build();
 }
 ```
+
+A browser cannot send an `Authorization` header when it opens a WebSocket, so `@flashapi/client` puts its token in the address: `/api/ws?token=...`. With Spring Security as a resource server, read it there, for this address only:
+
+```java
+@Bean
+BearerTokenResolver bearerTokenResolver() {
+    DefaultBearerTokenResolver header = new DefaultBearerTokenResolver();
+    return request -> request.getRequestURI().equals("/api/ws")
+            ? request.getParameter("token") : header.resolve(request);
+}
+```
+
+Addresses end up in access logs: keep these tokens short-lived. An application that signs its users in with a cookie needs none of this.
 
 ## Several Instances
 

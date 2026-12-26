@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
-import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,7 +26,6 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.stream.Collectors;
 
 /**
  * Dispatches webhook events asynchronously to configured URLs.
@@ -74,7 +72,7 @@ public final class WebhookDispatcher {
         if (urls.isEmpty()) return;
         if (!shouldFire(meta, event)) return;
 
-        Map<String, Object> data = serializeEntity(meta, entity);
+        Map<String, Object> data = EntityFields.values(meta.visibleFields(), entity);
         String entityId = extractId(meta, entity);
 
         WebhookEvent payload = new WebhookEvent(
@@ -182,18 +180,6 @@ public final class WebhookDispatcher {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         return HexFormat.of().formatHex(mac.doFinal(body));
-    }
-
-    private Map<String, Object> serializeEntity(EntityMetadata meta, Object entity) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        for (FieldMetadata field : meta.visibleFields()) {
-            try {
-                map.put(field.name(), EntityFields.read(field.javaField(), entity));
-            } catch (IllegalAccessException e) {
-                map.put(field.name(), null);
-            }
-        }
-        return map;
     }
 
     private String extractId(EntityMetadata meta, Object entity) {

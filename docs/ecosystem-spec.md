@@ -143,6 +143,8 @@ Format : `?{fieldName}.{operator}={value}`
 
 Si aucun opérateur n'est spécifié, `eq` est utilisé par défaut.
 
+Un champ ou un opérateur inconnu répond 400 `UNKNOWN_FILTER`, un tri inconnu 400 `UNSUPPORTED_SORT`, une valeur illisible pour le type du champ 400 `INVALID_NUMBER`, `INVALID_DATE`, etc. Rien n'est ignoré en silence : une faute de frappe renverrait tous les enregistrements.
+
 ---
 
 ## Webhook Contract
@@ -455,6 +457,32 @@ app.config["FLASHAPI_AUDIT_TABLE"] = "flash_audit_log"
 
 ---
 
+## Agents IA (MCP)
+
+`POST /api/mcp` : serveur Model Context Protocol, Streamable HTTP sans état, réponses JSON. Désactivé par défaut.
+
+- Outils, pour une entité `Product` : `list_products`, `get_product`, `create_product`, `update_product`, `delete_product`, `product_history`, `restore_product`. Seuls ceux que l'utilisateur a le droit d'employer sont listés.
+- Les écritures acceptent `dry_run` : `{"dry_run": true, ...}`, rien n'est modifié.
+- Une opération à confirmer répond `{"status": "approval_required", "message", "approval_url", "expires_at", "preview"}`.
+- `GET /api/mcp/approvals?token=...` → `{"data": {"tool", "arguments", "requestedBy", "client", "expiresAt"}}` ; `POST /api/mcp/approvals` avec `{"token"}` exécute → `{"data": résultat}`. Jeton faux ou expiré : 400 `APPROVAL_INVALID` ; enregistrement modifié entre-temps : 409 `CONCURRENT_UPDATE`.
+- Une entrée d'historique écrite par un agent porte `"via": "mcp: <client>"`.
+
+---
+
+## Description pour les générateurs
+
+Le document OpenAPI porte `x-flashapi.entities`, un objet par entité exposée, sous son nom d'URL :
+
+```json
+{"products": {"schema": "Product", "create": "ProductCreateInput", "update": "ProductUpdateInput", "key": "id", "operations": ["list", "read", "create", "update", "delete"], "filters": ["id", "name"]}}
+```
+
+`schema`, `create` et `update` sont des noms de `components.schemas`. Sans `update`, tous les champs de `create` sont facultatifs à la mise à jour.
+
+Les cas de `cases.json` (`src/test/resources/contract` en Java, `tests/contract` en Python, `src/contract` dans le client) vérifient ce contrat dans les trois dépôts.
+
+---
+
 ## Rate Limiting
 
 ### Behavior
@@ -493,6 +521,9 @@ Une implémentation est "FlashAPI-conforme" si elle respecte :
 - [ ] Filtres par champ via `?fieldName=value` (eq par défaut)
 - [ ] Filtres avancés via `?fieldName.operator=value` (11 opérateurs)
 - [ ] Respect des règles de visibilité des champs
+
+### Contrat
+- [ ] Tous les cas de `cases.json` passent
 
 ### Soft Delete
 - [ ] Soft delete transparent (exclu par défaut, `?deleted=true` pour voir)

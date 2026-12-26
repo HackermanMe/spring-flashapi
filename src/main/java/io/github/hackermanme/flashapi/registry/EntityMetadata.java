@@ -42,6 +42,7 @@ public record EntityMetadata(
         java.lang.reflect.Field ownerJavaField,
         boolean ownerFieldIsRelation,
         String[] ownerAdminRoles,
+        boolean ownerReads,
         String currentUserFieldName,
         java.lang.reflect.Field currentUserJavaField,
         boolean currentUserFieldIsRelation,
@@ -53,7 +54,8 @@ public record EntityMetadata(
         boolean exportEnabled,
         boolean bulkEnabled,
         boolean websocketEnabled,
-        boolean importable
+        boolean importable,
+        Set<CrudOperation> agentOperations
 ) {
     public boolean isOperationAllowed(CrudOperation op) {
         return allowedOperations.contains(op);
@@ -76,9 +78,9 @@ public record EntityMetadata(
         return scopeField != null;
     }
 
-    /** Whether some users may see only part of the records: tenant or data scope. */
+    /** Whether some users may see only part of the records: tenant, data scope or owner. */
     public boolean isPartitioned() {
-        return isMultiTenant() || isScoped();
+        return isMultiTenant() || isScoped() || ownerReads;
     }
 
     public boolean hasCustomLookupField() {

@@ -1,10 +1,12 @@
 package io.github.hackermanme.flashapi.security;
 
 import io.github.hackermanme.flashapi.registry.EntityFields;
+import io.github.hackermanme.flashapi.tenant.OwnerContext.Reader;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
 import io.github.hackermanme.flashapi.annotation.FlashSecured;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
+import org.hibernate.proxy.HibernateProxy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -200,6 +202,13 @@ public class SecurityEvaluator {
         return getCurrentPrincipalName();
     }
 
+    /** The current user, for the entities that only show their records to the owner. */
+    public Reader currentReader() {
+        if (getCurrentPrincipal() == null) return Reader.VISITOR;
+        Object identifier = resolvePrincipalIdentifier();
+        return new Reader(identifier == null ? null : identifier.toString(), Set.copyOf(getCurrentAuthorities()));
+    }
+
     /** The same task, seen as run by the current user on whatever thread runs it. */
     public Runnable asCurrentUser(Runnable task) {
         return task;
@@ -218,6 +227,8 @@ public class SecurityEvaluator {
 
     private Object extractOwnerIdentifier(EntityMetadata metadata, Object ownerValue) throws IllegalAccessException {
         if (metadata.ownerFieldIsRelation()) {
+            // known without loading the owner, which the closed session of the record could not do
+            if (ownerValue instanceof HibernateProxy proxy) return proxy.getHibernateLazyInitializer().getIdentifier();
             Field idField = findIdField(ownerValue.getClass());
             if (idField == null) {
                 return null;

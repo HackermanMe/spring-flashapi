@@ -1,23 +1,16 @@
-# Stratégies d'audit
+# Audit Strategies
 
-FlashAPI offre **deux systèmes d'audit complémentaires** : JPA audit (colonnes) et FlashAPI audit trail (table séparée).
+Two kinds of audit work side by side: the columns of JPA auditing, and the history kept by FlashAPI in a table of its own.
 
----
+| | JPA auditing | FlashAPI history |
+|---|---|---|
+| Turned on by | `@EnableJpaAuditing` | On by default, `@FlashEntity(audit = false)` turns it off |
+| Stored in | Columns of the entity | The `flash_audit_log` table |
+| Tells | Who created the record, who changed it last | Every change, and each field with `trackFields = true` |
 
-## Comparaison
+## JPA Auditing Alone
 
-| Feature | JPA Audit | FlashAPI Audit |
-|---------|-----------|----------------|
-| **Activation** | `@EnableJpaAuditing` | `@FlashEntity(audit = true)` ✨ défaut |
-| **Stockage** | Colonnes entité | Table `flash_audit_log` |
-| **Champs** | `createdBy`, `lastModifiedBy` | Historique complet + diffs |
-| **Overhead** | Minimal | ~5-10ms par change |
-
----
-
-## Stratégie 1 : JPA seul
-
-**Usage :** API simple, pas de compliance
+For a simple API that does not need the past.
 
 ```java
 @Entity
@@ -27,33 +20,25 @@ public class Product extends BaseEntity {
 }
 ```
 
-✅ Léger  
-❌ Pas d'historique
+## FlashAPI History Alone
 
----
-
-## Stratégie 2 : FlashAPI seul
-
-**Usage :** Historique complet requis
+For the full history, without columns to add.
 
 ```java
 @Entity
-@FlashEntity  // audit = true par défaut ✨
+@FlashEntity(trackFields = true)
 public class Invoice {
     private BigDecimal amount;
 }
 ```
 
-✅ Historique complet  
-❌ Pas de `lastModifiedBy` dans queries
+## Both
 
----
-
-## Stratégie 3 : Les deux (recommandé SaaS)
+The columns answer "who changed it last" in a list, without another query. The history answers everything else.
 
 ```java
 @Entity
-@FlashEntity  // audit = true ✨
+@FlashEntity(trackFields = true)
 public class Order extends BaseEntity {
     private BigDecimal total;
 }
@@ -63,80 +48,34 @@ public class Order extends BaseEntity {
 public abstract class BaseEntity {
     @CreatedBy
     private String createdBy;
-    
+
     @LastModifiedBy
     private String lastModifiedBy;
-    
+
     @Version
     private Long version;
 }
 ```
 
-✅ `lastModifiedBy` rapide (pas de JOIN)  
-✅ Historique complet  
-✅ Optimistic locking
+## Reading the History
 
----
+`GET /api/orders/42/history`, latest first:
 
-## Historique
-
-```bash
-GET /api/payments/123/history
-```
-
-**Réponse :**
 ```json
 {
   "data": [
     {
-      "timestamp": "2025-09-15T14:45:00Z",
-      "user": "admin@example.com",
-      "operation": "UPDATE",
+      "action": "UPDATE",
+      "entityType": "Order",
+      "entityId": "42",
+      "timestamp": "2026-03-20T15:30:00Z",
+      "performedBy": "admin",
       "changes": {
-        "amount": { "before": 100, "after": 150 }
+        "total": { "from": "100.00", "to": "150.00" }
       }
     }
   ]
 }
 ```
 
----
-
-## Performance
-
-**Optimisation :**
-```sql
-CREATE INDEX idx_audit_entity ON flash_audit_log(entity_name, entity_id);
-```
-
----
-
-## Retention
-
-### Archivage annuel
-
-```java
-@Scheduled(cron = "0 0 2 * * SUN")
-public void archiveOldAuditLogs() {
-    auditRepository.archiveAndDelete(Instant.now().minus(365, ChronoUnit.DAYS));
-}
-```
-
----
-
-## Désactivation
-
-```java
-@Entity
-@FlashEntity(audit = false)
-public class Product extends BaseEntity {
-    // Seulement JPA audit
-}
-```
-
----
-
-## Références
-
-- **[Best Practices](best-practices.md)** - BaseEntity
-- **[Configuration](configuration.md)** - Settings
+The table, its indexes and how to query it are described in [Audit Trail](audit.md).

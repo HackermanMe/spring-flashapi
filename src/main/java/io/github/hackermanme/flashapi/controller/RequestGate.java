@@ -64,6 +64,16 @@ public final class RequestGate {
                 pass(request, multiTenant, () -> securityEvaluator.evaluateRoles(permission), action));
     }
 
+    /** For a question about what the caller may do, which reads no data. */
+    <T> T ask(HttpServletRequest request, Supplier<T> question) {
+        try {
+            partition.enter(request, false);
+            return question.get();
+        } finally {
+            partition.leave();
+        }
+    }
+
     private ResponseEntity<?> observe(String entity, String operation, Action action) throws IOException {
         Observation observation = Observation.start("flashapi.operation", observations)
                 .contextualName(entity + " " + operation)

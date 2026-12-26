@@ -63,10 +63,10 @@ class RelationFilterTest {
 
     @Test
     @Order(4)
-    void filterByNonExistentRelationIsIgnored() throws Exception {
-        // Should not crash, just ignore invalid relation
+    void filterByNonExistentRelationIsRefused() throws Exception {
         mvc.perform(get("/api/products?nonexistent.id=1"))
-                .andExpect(status().isOk());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("UNKNOWN_FILTER"));
     }
 
     @Test

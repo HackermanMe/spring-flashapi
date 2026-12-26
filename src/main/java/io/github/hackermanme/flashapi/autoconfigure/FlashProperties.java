@@ -15,6 +15,10 @@ public class FlashProperties {
     private String basePath = "/api";
     private int defaultPageSize = 20;
     private int maxPageSize = 100;
+    /** Refuse unknown filters instead of ignoring them. */
+    private boolean strictFilters = true;
+    /** Answers {base-path}/describe: the entities as the caller may use them. */
+    private boolean describe = true;
     private AuditProperties audit = new AuditProperties();
     private SoftDeleteProperties softDelete = new SoftDeleteProperties();
     private ExportProperties export = new ExportProperties();
@@ -35,6 +39,10 @@ public class FlashProperties {
     private DashboardProperties dashboard = new DashboardProperties();
     private WebSocketProperties websocket = new WebSocketProperties();
 
+    private final McpProperties mcp = new McpProperties();
+
+    public McpProperties getMcp() { return mcp; }
+
     public String getBasePath() { return basePath; }
     public void setBasePath(String basePath) { this.basePath = basePath; }
 
@@ -43,6 +51,12 @@ public class FlashProperties {
 
     public int getMaxPageSize() { return maxPageSize; }
     public void setMaxPageSize(int maxPageSize) { this.maxPageSize = maxPageSize; }
+
+    public boolean isStrictFilters() { return strictFilters; }
+    public void setStrictFilters(boolean strictFilters) { this.strictFilters = strictFilters; }
+
+    public boolean isDescribe() { return describe; }
+    public void setDescribe(boolean describe) { this.describe = describe; }
 
     public AuditProperties getAudit() { return audit; }
     public void setAudit(AuditProperties audit) { this.audit = audit; }
@@ -91,6 +105,39 @@ public class FlashProperties {
 
     public WebSocketProperties getWebsocket() { return websocket; }
     public void setWebsocket(WebSocketProperties websocket) { this.websocket = websocket; }
+
+    /** The Model Context Protocol server: AI agents use the entities as tools. */
+    public static class McpProperties {
+        private boolean enabled = false;
+        /** Signs what waits for an approval. At least 32 characters, the same on every instance. */
+        private String secret;
+        /** Operations a person must confirm: update, delete. */
+        private List<String> approve = new ArrayList<>(List.of("delete"));
+        /** How long a person has to confirm. */
+        private int ttlSeconds = 900;
+        /** Address of the API as people reach it (https://shop.example/api), behind a proxy. */
+        private String publicUrl;
+        /** Page of the application that shows what an agent asks ({@code https://shop.example/approve}). Default: a page of this server. */
+        private String approvalUrl;
+        /** Other sites whose pages may call the server. */
+        private List<String> allowedOrigins = new ArrayList<>();
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public boolean hasSecret() { return secret != null && !secret.isBlank(); }
+        public String getSecret() { return secret; }
+        public void setSecret(String secret) { this.secret = secret; }
+        public List<String> getApprove() { return approve; }
+        public void setApprove(List<String> approve) { this.approve = approve; }
+        public int getTtlSeconds() { return ttlSeconds; }
+        public void setTtlSeconds(int ttlSeconds) { this.ttlSeconds = ttlSeconds; }
+        public String getPublicUrl() { return publicUrl; }
+        public void setPublicUrl(String publicUrl) { this.publicUrl = publicUrl; }
+        public String getApprovalUrl() { return approvalUrl; }
+        public void setApprovalUrl(String approvalUrl) { this.approvalUrl = approvalUrl; }
+        public List<String> getAllowedOrigins() { return allowedOrigins; }
+        public void setAllowedOrigins(List<String> allowedOrigins) { this.allowedOrigins = allowedOrigins; }
+    }
 
     public static class ScopeProperties {
         private String claim = "data_scopes";

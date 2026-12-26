@@ -60,6 +60,7 @@ public final class FlashEndpointHandler {
 
         return switch (operation) {
             case "list" -> controller.list(params != null ? params : Map.of());
+            case "stats" -> controller.stats(params != null ? params : Map.of());
             case "getById" -> controller.getById(extractId(request), params);
             case "create" -> controller.create(body != null ? body : Map.of());
             case "update" -> controller.update(extractId(request), body != null ? body : Map.of());
@@ -78,7 +79,7 @@ public final class FlashEndpointHandler {
 
     private CrudOperation toCrudOperation(String op) {
         return switch (op) {
-            case "list" -> CrudOperation.LIST;
+            case "list", "stats" -> CrudOperation.LIST;
             case "export" -> CrudOperation.EXPORT;
             case "getById", "history" -> CrudOperation.READ;
             case "create" -> CrudOperation.CREATE;

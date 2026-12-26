@@ -36,7 +36,7 @@ Every production REST API needs:
 
 ```java
 @Entity
-@FlashEntity(audit = true, tenantField = "tenantId")
+@FlashEntity(audit = true, softDelete = true, tenantField = "tenantId", currentUserField = "author")
 @FlashSecured(ownerField = "author", ownerAdminRoles = "ADMIN")
 public class Invoice {
     @Id @GeneratedValue
@@ -49,19 +49,23 @@ public class Invoice {
     
     private BigDecimal amount;
     private String status;
+    private LocalDateTime deletedAt;  // Soft delete
 }
 ```
 
 **You instantly get:**
 ```bash
 POST   /api/invoices              # Auto-inject author + tenant
-GET    /api/invoices              # Filtered by tenant, only see your own
-GET    /api/invoices/{id}         # 403 if not owner (unless ADMIN)
+GET    /api/invoices              # Every invoice of your tenant
+GET    /api/invoices/{id}         # 404 if it belongs to another tenant
 PUT    /api/invoices/{id}         # Owner or ADMIN only
-DELETE /api/invoices/{id}         # Soft delete with restore
+DELETE /api/invoices/{id}         # Owner or ADMIN only, soft delete with restore
 GET    /api/invoices/{id}/history # Complete audit trail
 GET    /api/invoices/export?format=pdf  # Instant PDF export
+GET    /api/invoices/stats?groupBy=status&metrics=sum:total  # Figures for a dashboard
 ```
+
+`ownerField` protects writes, not reads: every user of the tenant who may read invoices sees all of them. Add `ownerReads = true` to show each user only their own. See [Security](docs/security.md#owner-based-access-control).
 
 **WebSocket real-time:**
 ```javascript
@@ -120,6 +124,7 @@ Just your domain model with production-grade features built-in.
 | **Rate limiting** | ❌ | ✅ |
 | **Bulk operations** | ❌ | ✅ |
 | **WebSocket real-time** | ❌ | ✅ |
+| **MCP server for AI agents** | ❌ | ✅ |
 | **Webhooks** | ❌ | ✅ |
 | **Full-text search** | ❌ | ✅ |
 | **Field selection** | ❌ | ✅ |
@@ -143,21 +148,7 @@ Just your domain model with production-grade features built-in.
 
 ---
 
-## Quick Start
-
-### 1. Add the dependency
-
-```xml
-<dependency>
-    <groupId>io.github.hackermanme</groupId>
-    <artifactId>spring-flashapi</artifactId>
-    <version>5.0.0</version> <!-- x-release-please-version -->
-</dependency>
-```
-
-### 2. Enable FlashAPI & annotate your entities
-
-Get a complete production-ready API instantly:
+## What You Get
 
 - **Zero boilerplate** - annotate your entity, get a full CRUD API
 - **Progressive disclosure** - FlashAPI recedes as you define your own services or controllers
@@ -188,6 +179,8 @@ Get a complete production-ready API instantly:
 - **Webhooks** - `webhook` for real-time event notifications to external systems
 - **Lifecycle hooks** - `@FlashBeforeCreate`, `@FlashAfterUpdate`, etc. for injecting business logic at CRUD events
 - **Spring Security aware** - audit resolves current user automatically
+- **AI agents** - `flashapi.mcp.enabled=true` turns entities into MCP tools with the rights of the user, dry runs, and a person who approves deletes ([details](docs/mcp.md))
+- **Private records** - `ownerReads = true` shows each user only their own
 - **Type-safe IDs** - supports Long, Integer, UUID, String
 
 ## Quick Start
@@ -198,7 +191,7 @@ Get a complete production-ready API instantly:
 <dependency>
     <groupId>io.github.hackermanme</groupId>
     <artifactId>spring-flashapi</artifactId>
-    <version>5.0.0</version> <!-- x-release-please-version -->
+    <version>6.0.1</version> <!-- x-release-please-version -->
 </dependency>
 ```
 
@@ -404,6 +397,7 @@ flashapi.websocket.enabled=true
 | [Getting Started](docs/getting-started.md) | Installation and first steps |
 | [Annotations](docs/annotations.md) | Full annotation reference |
 | [Custom Services](docs/custom-service.md) | Taking control of business logic |
+| [Figures](docs/stats.md) | Counts, sums and averages per group, for dashboards |
 | [Export](docs/export.md) | CSV, Excel, and PDF export, report datasets, background exports |
 | [Import](docs/import.md) | CSV and Excel import with template, dry run and error report |
 | [Bulk Operations](docs/bulk.md) | Batch create, update, delete |
@@ -421,6 +415,7 @@ flashapi.websocket.enabled=true
 | [Search](docs/search.md) | Full-text search across fields |
 | [OpenAPI](docs/openapi.md) | Auto-generated Swagger UI & spec |
 | [Security](docs/security.md) | @FlashSecured role-based authorization |
+| [AI Agents](docs/mcp.md) | MCP server, dry run, approvals |
 | [Current User Field](docs/current-user-field.md) | Auto-inject authenticated user into entities |
 | [Counters](docs/counters.md) | Declarative denormalized counters (`@FlashCounter`) |
 | [Multi-Tenancy](docs/multi-tenancy.md) | Automatic data isolation per tenant |

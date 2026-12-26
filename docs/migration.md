@@ -4,6 +4,27 @@ This guide helps you upgrade between major versions of Spring FlashAPI.
 
 ---
 
+## v5.x → v6.0.0
+
+### Breaking Changes
+
+#### 1. A filter that does not exist is refused
+
+`?pric.gte=100` used to be ignored, and every product came back. It now answers 400 `UNKNOWN_FILTER`, with the fields available. The same goes for an operator that does not exist, and for a filter on a relation the caller may not list (`UNSUPPORTED_FILTER`).
+
+If your requests carry parameters of their own on the generated routes, set `flashapi.strict-filters=false` to keep the previous behaviour. Entities read by your own `FlashCrudOperations` are not concerned: their parameters are theirs.
+
+#### 2. The OpenAPI document describes more
+
+Generated clients change: answers now refer to a schema per entity (`Product`), its fields that can be empty are marked `nullable`, and the inputs have the ids of the relations (`categoryId`).
+
+### New
+
+- `@FlashSecured(ownerField = "author", ownerReads = true)`: each user only sees their own records, in lists, exports, history and events. See [Security](security.md#owner-based-access-control).
+- `flashapi.mcp.enabled=true`: your entities as tools for AI agents. See [AI Agents](mcp.md).
+
+---
+
 ## v4.x → v5.0.0
 
 ### Breaking Changes

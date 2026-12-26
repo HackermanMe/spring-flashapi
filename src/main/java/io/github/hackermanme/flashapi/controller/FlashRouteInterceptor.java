@@ -5,6 +5,7 @@ import io.github.hackermanme.flashapi.guard.FeatureGuardHandler;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
 import io.github.hackermanme.flashapi.service.ValueConverter;
+import io.github.hackermanme.flashapi.tenant.OwnerContext;
 import io.github.hackermanme.flashapi.tenant.ScopeContext;
 import io.github.hackermanme.flashapi.tenant.Scopes;
 import io.github.hackermanme.flashapi.tenant.TenantContext;
@@ -20,9 +21,7 @@ import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
-import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.EntityFields;
-import java.util.LinkedHashMap;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.async.CallableProcessingInterceptor;
 import org.springframework.web.context.request.async.WebAsyncUtils;
@@ -120,18 +119,21 @@ public final class FlashRouteInterceptor implements AsyncHandlerInterceptor, Res
     private static void followCallable(HttpServletRequest request) {
         String tenant = TenantContext.get();
         Scopes scopes = ScopeContext.get();
+        OwnerContext.Reader reader = OwnerContext.get();
         WebAsyncUtils.getAsyncManager(request).registerCallableInterceptor(FlashRouteInterceptor.class,
                 new CallableProcessingInterceptor() {
                     @Override
                     public <T> void preProcess(NativeWebRequest webRequest, Callable<T> task) {
                         TenantContext.set(tenant);
                         ScopeContext.set(scopes);
+                        OwnerContext.set(reader);
                     }
 
                     @Override
                     public <T> void postProcess(NativeWebRequest webRequest, Callable<T> task, Object result) {
                         TenantContext.clear();
                         ScopeContext.clear();
+                        OwnerContext.clear();
                     }
                 });
     }
@@ -175,16 +177,7 @@ public final class FlashRouteInterceptor implements AsyncHandlerInterceptor, Res
 
     private Object shown(Object value) {
         EntityMetadata meta = metadataOf(value);
-        if (meta == null) return value;
-        Map<String, Object> map = new LinkedHashMap<>();
-        for (FieldMetadata field : meta.visibleFields()) {
-            try {
-                map.put(field.name(), EntityFields.read(field.javaField(), value));
-            } catch (IllegalAccessException e) {
-                map.put(field.name(), null);
-            }
-        }
-        return map;
+        return meta == null ? value : EntityFields.values(meta.visibleFields(), value);
     }
 
     private EntityMetadata metadataOf(Object value) {

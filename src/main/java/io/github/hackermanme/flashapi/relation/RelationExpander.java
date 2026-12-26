@@ -5,7 +5,6 @@ import io.github.hackermanme.flashapi.annotation.FlashHidden;
 import io.github.hackermanme.flashapi.annotation.FlashWriteOnly;
 import io.github.hackermanme.flashapi.registry.CrudOperation;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
-import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.RelationMetadata;
 import io.github.hackermanme.flashapi.security.SecurityEvaluator;
 import io.github.hackermanme.flashapi.security.SecurityResult;
@@ -62,15 +61,7 @@ public final class RelationExpander {
 
     private Map<String, Object> serializeWithDepth(EntityMetadata meta, Object entity,
                                                     Set<String> expandFields, int depth) {
-        Map<String, Object> map = new LinkedHashMap<>();
-
-        for (FieldMetadata field : meta.visibleFields()) {
-            try {
-                map.put(field.name(), EntityFields.read(field.javaField(), entity));
-            } catch (IllegalAccessException e) {
-                map.put(field.name(), null);
-            }
-        }
+        Map<String, Object> map = EntityFields.values(meta.visibleFields(), entity);
 
         if (expandFields == null || expandFields.isEmpty() || depth >= maxDepth) {
             return map;
@@ -115,17 +106,7 @@ public final class RelationExpander {
 
     private Map<String, Object> serializeRelatedEntity(Object entity) {
         EntityMetadata knownMeta = metadataRegistry.get(entity.getClass());
-        if (knownMeta != null) {
-            Map<String, Object> map = new LinkedHashMap<>();
-            for (FieldMetadata field : knownMeta.visibleFields()) {
-                try {
-                    map.put(field.name(), EntityFields.read(field.javaField(), entity));
-                } catch (IllegalAccessException e) {
-                    map.put(field.name(), null);
-                }
-            }
-            return map;
-        }
+        if (knownMeta != null) return EntityFields.values(knownMeta.visibleFields(), entity);
 
         Map<String, Object> map = new LinkedHashMap<>();
         for (Field field : collectVisibleFields(entity.getClass())) {
@@ -134,7 +115,7 @@ public final class RelationExpander {
                 if (isRelationField(field)) continue;
                 if (field.isAnnotationPresent(FlashHidden.class)) continue;
                 if (field.isAnnotationPresent(FlashWriteOnly.class)) continue;
-                map.put(field.getName(), EntityFields.read(field, entity));
+                map.put(field.getName(), EntityFields.detached(EntityFields.read(field, entity)));
             } catch (IllegalAccessException e) {
                 map.put(field.getName(), null);
             }

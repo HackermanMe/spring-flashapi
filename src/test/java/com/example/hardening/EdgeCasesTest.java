@@ -82,6 +82,30 @@ class EdgeCasesTest {
                 .andExpect(content().string(not(containsString("hibernate"))));
     }
 
+    /** The "%" and "_" a user types are characters to find, not wildcards. */
+    @ParameterizedTest
+    @ValueSource(strings = {"search=0%_x!", "label.contains=0%_x!", "label.startswith=wild10%_", "label.endswith=%_x!"})
+    void wildcardsInASearchAreTakenLiterally(String filter) throws Exception {
+        jdbc.update("insert into shelf(label, width) values ('wild10%_x!', 71), ('wild100 yx!', 72)");
+        try {
+            mvc.perform(get("/api/shelfs").queryParam(filter.split("=")[0], filter.split("=")[1])
+                            .queryParam("width.gte", "71").queryParam("width.lte", "72"))
+                    .andExpect(jsonPath("$.meta.totalElements").value(1))
+                    .andExpect(jsonPath("$.data[0].width").value(71));
+        } finally {
+            jdbc.update("delete from shelf where width in (71, 72)");
+        }
+    }
+
+    /** 214748365 pages of 20 is just past the largest int: it used to show the first page again. */
+    @Test
+    void aPageTooFarIsEmpty() throws Exception {
+        for (int i = 0; i < 10; i++) jdbc.update("insert into shelf(label, width) values ('far', 80)");
+        mvc.perform(get("/api/shelfs?width=80&page=214748365&size=20")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.meta.totalElements").value(10))
+                .andExpect(jsonPath("$.data").isEmpty());
+    }
+
     @Test
     void theDashboardPageKnowsItsOwnAddress() throws Exception {
         mvc.perform(get("/api/dashboard").with(user("boss").roles("ADMIN")))

@@ -173,10 +173,12 @@ public final class EntityScanner {
         List<FieldMetadata> immutableFields = Collections.unmodifiableList(fields);
         Map<String, FieldMetadata> fieldsByName = immutableFields.stream()
                 .collect(Collectors.toUnmodifiableMap(FieldMetadata::name, Function.identity()));
+        // only a delete sets the deletion date: the right to update is not the right to delete
+        String deletionDate = annotation.softDelete() ? features.getSoftDelete().getAttributeName() : null;
         List<FieldMetadata> creatableFields = immutableFields.stream()
-                .filter(FieldMetadata::isAcceptedInCreate).toList();
+                .filter(field -> field.isAcceptedInCreate() && !field.name().equals(deletionDate)).toList();
         List<FieldMetadata> updatableFields = immutableFields.stream()
-                .filter(FieldMetadata::isAcceptedInUpdate).toList();
+                .filter(field -> field.isAcceptedInUpdate() && !field.name().equals(deletionDate)).toList();
         List<FieldMetadata> visibleFields = immutableFields.stream()
                 .filter(FieldMetadata::isVisibleInResponse).toList();
         List<FieldMetadata> exportableFields = immutableFields.stream()
@@ -234,6 +236,11 @@ public final class EntityScanner {
         Field ownerJavaField = null;
         boolean ownerFieldIsRelation = false;
         String[] ownerAdminRoles = new String[0];
+        boolean ownerReads = securedAnnotation != null && securedAnnotation.ownerReads();
+        if (ownerReads && securedAnnotation.ownerField().isEmpty()) {
+            throw new IllegalStateException(
+                    "@FlashSecured on " + clazz.getName() + " has ownerReads=true without an ownerField");
+        }
 
         if (securedAnnotation != null && !securedAnnotation.ownerField().isEmpty()) {
             ownerFieldName = securedAnnotation.ownerField();
@@ -296,7 +303,7 @@ public final class EntityScanner {
                 creatableFields, updatableFields, visibleFields, exportableFields, pkField,
                 immutableRelations, relationsByName,
                 manyToOneDescriptors, manyToOneByFkName,
-                ownerFieldName, ownerJavaField, ownerFieldIsRelation, ownerAdminRoles,
+                ownerFieldName, ownerJavaField, ownerFieldIsRelation, ownerAdminRoles, ownerReads,
                 currentUserFieldName, currentUserJavaField, currentUserFieldIsRelation,
                 currentUserTargetEntity, currentUserTargetIdType,
                 webhookEnabled, webhookEvents, maxRecords,
@@ -304,8 +311,14 @@ public final class EntityScanner {
                 features.getBulk().isEnabled() && annotation.bulk(),
                 annotation.websocket(),
                 features.getImport().isEnabled() && annotation.importable()
-                        && ops.contains(CrudOperation.CREATE)
+                        && ops.contains(CrudOperation.CREATE),
+                agentOperations(annotation, ops)
         );
+    }
+
+    private static Set<CrudOperation> agentOperations(FlashEntity annotation, Set<CrudOperation> allowed) {
+        return Arrays.stream(annotation.mcp()).map(op -> CrudOperation.valueOf(op.trim().toUpperCase(java.util.Locale.ROOT)))
+                .filter(allowed::contains).collect(Collectors.toUnmodifiableSet());
     }
 
     private static Class<?> extractIdType(Class<?> entityClass) {

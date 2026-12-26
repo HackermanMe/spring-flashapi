@@ -47,7 +47,7 @@ GET /api/products?category.id=5&category.name.contains=Electronics
 
 ## Error Handling
 
-- Unknown relations are silently ignored  
+- Unknown relations and attributes return 400 Bad Request (`UNKNOWN_FILTER`), and so does a relation the user may not list (`UNSUPPORTED_FILTER`)
 - Filtering by collection relations (`@OneToMany`, `@ManyToMany`) returns 400 Bad Request
 - Nested relation filters (e.g., `category.parent.id`) return 400 Bad Request
 

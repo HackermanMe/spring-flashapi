@@ -524,7 +524,7 @@ logging.level.io.github.hackermanme.flashapi.controller=TRACE
 
 ### Rate limiter with Redis
 
-See the [Rate Limiting docs](rate-limiting.md#distributed-rate-limiting) for a complete Redis implementation.
+See the [Rate Limiting docs](rate-limiting.md#several-instances) for a complete Redis implementation.
 
 ### Cache with Redis
 

@@ -56,6 +56,18 @@ class ErrorFormatTest {
         private long version;
     }
 
+    @Entity(name = "Pallet")
+    @FlashEntity(importable = true)
+    public static class Pallet {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+        @Column(nullable = false)
+        private String origin;
+        private String note;
+        @ManyToOne(optional = false)
+        private Parcel parcel;
+    }
+
     @TestConfiguration
     static class Messages {
 
@@ -72,6 +84,7 @@ class ErrorFormatTest {
 
     @BeforeEach
     void empty() {
+        jdbc.update("delete from pallet");
         jdbc.update("delete from parcel");
     }
 
@@ -136,7 +149,7 @@ class ErrorFormatTest {
         mvc.perform(get("/api/parcels?sentOn.gte=yesterday")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_DATE"))
                 .andExpect(jsonPath("$.details[0].field").value("sentOn"));
-        mvc.perform(get("/api/parcels?size_=1&weight=heavy")).andExpect(status().isBadRequest())
+        mvc.perform(get("/api/parcels?weight=heavy")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_NUMBER"));
         mvc.perform(get("/api/parcels/abc")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_NUMBER"));
@@ -159,9 +172,36 @@ class ErrorFormatTest {
         mvc.perform(json(post("/api/parcels"), "{\"code\":\"A\",\"label\":\"a\"}")).andExpect(status().isCreated());
         french(json(post("/api/parcels"), "{\"code\":\"A\",\"label\":\"b\"}")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE_VALUE"))
+                .andExpect(jsonPath("$.details[0].field").value("code"))
                 .andExpect(jsonPath("$.detail").value("Cette valeur existe déjà"));
-        mvc.perform(json(post("/api/parcels"), "{\"code\":\"" + "x".repeat(300) + "\",\"label\":\"b\"}"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
+    }
+
+    @Test
+    void theFieldsTheDatabaseRefusesAreNamed() throws Exception {
+        String saved = mvc.perform(json(post("/api/parcels"), "{\"label\":\"p\"}")).andReturn().getResponse().getContentAsString();
+        String parcel = com.jayway.jsonpath.JsonPath.read(saved, "$.data.id").toString();
+        french(json(post("/api/pallets"), "{}")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details[*].field", contains("origin", "parcelId")))
+                .andExpect(jsonPath("$.details[0].message").value("Un champ obligatoire est vide"));
+        mvc.perform(json(post("/api/pallets"), "{\"origin\":\"here\",\"note\":\"" + "x".repeat(300) + "\",\"parcelId\":" + parcel + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details[*].field", contains("note")))
+                .andExpect(jsonPath("$.details[0].message").value("At most 255 characters"));
+        String created = mvc.perform(json(post("/api/pallets"), "{\"origin\":\"here\",\"parcelId\":" + parcel + "}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(created, "$.data.id").toString();
+        mvc.perform(json(put("/api/pallets/" + id), "{\"origin\":null}")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details[*].field", contains("origin")));
+        // a duplicate and a missing relation keep their own codes, whatever the language of the database
+        mvc.perform(json(post("/api/pallets"), "{\"origin\":\"here\",\"parcelId\":999999}"))
+                .andExpect(jsonPath("$.code").value("REFERENCE_CONFLICT"));
+        mvc.perform(multipart("/api/pallets/import").file(new org.springframework.mock.web.MockMultipartFile("file", "c.csv",
+                        "text/csv", ("origin,parcelId\nhere," + parcel + "\n," + parcel + "\n").getBytes())))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errors[0].row").value(3))
+                .andExpect(jsonPath("$.errors[0].column").value("origin"))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_FAILED"));
     }
 
     @Test
