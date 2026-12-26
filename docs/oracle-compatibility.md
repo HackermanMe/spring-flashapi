@@ -1,8 +1,6 @@
-# Compatibilité Oracle
+# Oracle Database
 
-FlashAPI est **100% compatible avec Oracle Database** (11g+). La bibliothèque lit l'`@Id` via reflection et fonctionne avec toute stratégie JPA.
-
----
+FlashAPI reads and writes through JPA, so it uses the Oracle support of Hibernate. Nothing in the library is specific to a database. Oracle is not part of the automated tests: run yours against the version you deploy on.
 
 ## Configuration
 
@@ -12,13 +10,11 @@ spring:
     url: jdbc:oracle:thin:@localhost:1521:ORCL
     username: flashapi_user
     driver-class-name: oracle.jdbc.OracleDriver
-  jpa:
-    database-platform: org.hibernate.dialect.Oracle12cDialect
 ```
 
----
+Hibernate finds the dialect by itself.
 
-## Génération d'ID avec séquences
+## Identifiers From a Sequence
 
 ```java
 @Entity
@@ -35,76 +31,36 @@ public class Invoice {
 }
 ```
 
-**SQL :**
 ```sql
-CREATE SEQUENCE invoice_sequence START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE invoice_sequence START WITH 1 INCREMENT BY 50;
 ```
 
----
+`INCREMENT BY` must be the `allocationSize`. Hibernate asks the sequence once for 50 inserts, and takes the numbers in between for itself. With another increment, two records can get the same identifier (`ORA-00001`).
 
-## Stratégies supportées
+| Strategy | Notes |
+|----------|-------|
+| `SEQUENCE` | Recommended: one call for many inserts |
+| `IDENTITY` | Oracle 12c and later. One call for each insert |
+| `TABLE` | Works everywhere, slow |
+| `UUID` | No sequence |
 
-| Stratégie | Support Oracle | Notes |
-|-----------|----------------|-------|
-| `SEQUENCE` | ✅ Recommandé | Performance optimale |
-| `IDENTITY` | ❌ Non supporté | Utiliser SEQUENCE |
-| `TABLE` | ✅ | Portable mais lent |
-| `UUID` | ✅ | Pas de séquence |
+## Indexes
 
----
-
-## Allocation size
-
-**❌ Lent :**
-```java
-@SequenceGenerator(allocationSize = 1)  // 1 call DB par INSERT
-```
-
-**✅ Rapide :**
-```java
-@SequenceGenerator(allocationSize = 50)  // 1 call pour 50 INSERTs
-```
-
----
-
-## Types de données
-
-| Java | Oracle |
-|------|--------|
-| `String` | `VARCHAR2(255)` |
-| `@Lob String` | `CLOB` |
-| `BigDecimal` | `NUMBER(19,2)` |
-| `LocalDateTime` | `TIMESTAMP` |
-| `Boolean` | `NUMBER(1,0)` |
-
----
-
-## Performance
-
-### Index recommandés
+Filters and lists are only as fast as the columns they use. Index the tenant and the deletion date:
 
 ```sql
-CREATE INDEX idx_audit_entity ON flash_audit_log(entity_name, entity_id);
 CREATE INDEX idx_customer_tenant ON customer(tenant_id);
 CREATE INDEX idx_customer_deleted ON customer(deleted_at);
 ```
 
----
+## Problems
 
-## Troubleshooting
+| Message | What to do |
+|---------|------------|
+| `ORA-02289: sequence does not exist` | Create the sequence, or check its name and its schema |
+| `ORA-00001: unique constraint violated` on the identifier | Give the sequence the increment of `allocationSize` |
 
-**❌ sequence does not exist**  
-Fix : `CREATE SEQUENCE invoice_sequence START WITH 1;`
+## See Also
 
-**❌ ORA-00001 unique constraint**  
-Fix : Vérifier `allocationSize` > 1
-
-**❌ INSERT lent**  
-Fix : Augmenter `allocationSize` à 50
-
----
-
-## Références
-
-- **[Best Practices](best-practices.md)** - BaseEntity pattern
-- **[Multi-Tenancy](multi-tenancy.md)** - Data isolation
+- [Best Practices](best-practices.md)
+- [Multi-Tenancy](multi-tenancy.md)
