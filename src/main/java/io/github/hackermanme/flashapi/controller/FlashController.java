@@ -74,6 +74,8 @@ public final class FlashController {
     private final int defaultPageSize;
     private final int maxPageSize;
     private final boolean strictFilters;
+    /** Some attributes are only read when they are asked for, which needs an open session. */
+    private final boolean readsLater;
 
     public FlashController(EntityMetadata metadata, GenericCrudService crudService,
                            FlashWriteOperations<Object, Object> writeService,
@@ -92,6 +94,7 @@ public final class FlashController {
         this.securityEvaluator = securityEvaluator;
         this.defaultPageSize = defaultPageSize;
         this.strictFilters = strictFilters;
+        this.readsLater = metadata.fields().stream().anyMatch(EntityFields::isReadLater);
         this.maxPageSize = Math.max(1, maxPageSize);
     }
 
@@ -113,7 +116,7 @@ public final class FlashController {
     }
 
     Map<String, Object> show(Object id) {
-        return serialize(find(id).orElseThrow(this::notFound), Set.of(), Set.of());
+        return reading(Set.of(), () -> serialize(find(id).orElseThrow(this::notFound), Set.of(), Set.of()));
     }
 
     /** Whoever may delete a record is not always allowed to read it. */
@@ -161,18 +164,19 @@ public final class FlashController {
 
     /** Changes with any attribute of the record, shown or not. */
     String fingerprint(Object id) {
-        Object entity = find(id).orElseThrow(this::notFound);
+        return reading(Set.of(), () -> fingerprintOf(find(id).orElseThrow(this::notFound)));
+    }
+
+    private String fingerprintOf(Object entity) {
         TreeMap<String, String> state = new TreeMap<>();
         try {
-            for (FieldMetadata field : metadata.fields()) {
-                state.put(field.name(), String.valueOf(EntityFields.read(field.javaField(), entity)));
-            }
+            EntityFields.values(metadata.fields(), entity).forEach((name, value) -> state.put(name, String.valueOf(value)));
             for (ManyToOneDescriptor relation : metadata.manyToOneDescriptors()) {
                 state.put(relation.fkFieldName(), String.valueOf(crudService.relatedId(relation, entity)));
             }
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(filterKey(state).getBytes(StandardCharsets.UTF_8)));
-        } catch (IllegalAccessException | NoSuchAlgorithmException e) {
+        } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("Cannot read " + metadata.entityName(), e);
         }
     }
@@ -652,8 +656,17 @@ public final class FlashController {
         cacheManager.evict(metadata);
     }
 
+    /** Its rows are written once the service has closed its session. */
+    private Page<?> exportPage(Pageable pageable, Map<String, String> filters) {
+        return reading(Set.of(), () -> {
+            Page<Object> page = customService.list(pageable, filters);
+            if (readsLater) page.forEach(row -> EntityFields.values(metadata.exportableFields(), row));
+            return page;
+        });
+    }
+
     private RowSource<Object> rows(Map<String, String> filters, Sort sort) {
-        if (customService != null) return new PagedRows(customService, filters, sort);
+        if (customService != null) return new PagedRows(this::exportPage, filters, sort);
         return new RowSource<>() {
             @Override
             public long count() {
@@ -686,7 +699,7 @@ public final class FlashController {
     }
 
     private <R> R reading(Set<String> expandFields, Supplier<R> read) {
-        return expandFields.isEmpty() ? read.get() : crudService.withRelations(read);
+        return expandFields.isEmpty() && !readsLater ? read.get() : crudService.withRelations(read);
     }
 
     private Map<String, Object> serialize(Object entity, Set<String> expandFields, Set<String> selectedFields) {
@@ -706,15 +719,7 @@ public final class FlashController {
                     .toList();
         }
 
-        Map<String, Object> map = new LinkedHashMap<>();
-        for (FieldMetadata field : fieldsToSerialize) {
-            try {
-                map.put(field.name(), EntityFields.read(field.javaField(), entity));
-            } catch (IllegalAccessException e) {
-                map.put(field.name(), null);
-            }
-        }
-        return map;
+        return EntityFields.values(fieldsToSerialize, entity);
     }
 
     private Map<String, Object> filterFields(Map<String, Object> map, Set<String> selectedFields) {

@@ -7,7 +7,6 @@ import io.github.hackermanme.flashapi.exception.ErrorMessages;
 import io.github.hackermanme.flashapi.service.ValueConverter;
 import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
 import io.github.hackermanme.flashapi.registry.EntityMetadata;
-import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,7 +41,7 @@ public final class BulkHandler {
         for (int i = 0; i < items.size(); i++) {
             try {
                 Object created = create.apply(items.get(i));
-                results.add(BulkResult.success(i, "created", serialize(meta, created)));
+                results.add(BulkResult.success(i, "created", EntityFields.values(meta.visibleFields(), created)));
             } catch (Exception e) {
                 results.add(BulkResult.failure(i, errors.explain(e)));
             }
@@ -75,7 +74,7 @@ public final class BulkHandler {
 
                 Optional<Object> updated = update.apply(id, data);
                 if (updated.isPresent()) {
-                    results.add(BulkResult.success(i, "updated", serialize(meta, updated.get())));
+                    results.add(BulkResult.success(i, "updated", EntityFields.values(meta.visibleFields(), updated.get())));
                 } else {
                     results.add(notFound(i, meta));
                 }
@@ -140,18 +139,6 @@ public final class BulkHandler {
         Class<?> type = meta.hasCustomLookupField() ? meta.lookupFieldType() : meta.idType();
         if (type.isInstance(raw)) return raw;
         return ValueConverter.convert(raw.toString(), type);
-    }
-
-    private Map<String, Object> serialize(EntityMetadata meta, Object entity) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        for (FieldMetadata field : meta.visibleFields()) {
-            try {
-                map.put(field.name(), EntityFields.read(field.javaField(), entity));
-            } catch (IllegalAccessException e) {
-                map.put(field.name(), null);
-            }
-        }
-        return map;
     }
 
     private BulkResult notFound(int index, EntityMetadata meta) {

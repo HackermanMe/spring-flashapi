@@ -21,9 +21,7 @@ import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
-import io.github.hackermanme.flashapi.registry.FieldMetadata;
 import io.github.hackermanme.flashapi.registry.EntityFields;
-import java.util.LinkedHashMap;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.async.CallableProcessingInterceptor;
 import org.springframework.web.context.request.async.WebAsyncUtils;
@@ -179,16 +177,7 @@ public final class FlashRouteInterceptor implements AsyncHandlerInterceptor, Res
 
     private Object shown(Object value) {
         EntityMetadata meta = metadataOf(value);
-        if (meta == null) return value;
-        Map<String, Object> map = new LinkedHashMap<>();
-        for (FieldMetadata field : meta.visibleFields()) {
-            try {
-                map.put(field.name(), EntityFields.read(field.javaField(), value));
-            } catch (IllegalAccessException e) {
-                map.put(field.name(), null);
-            }
-        }
-        return map;
+        return meta == null ? value : EntityFields.values(meta.visibleFields(), value);
     }
 
     private EntityMetadata metadataOf(Object value) {

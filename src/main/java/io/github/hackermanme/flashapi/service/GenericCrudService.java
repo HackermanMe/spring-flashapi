@@ -138,11 +138,22 @@ public class GenericCrudService {
     }
 
     private void publish(EntityMetadata meta, String event, Object entity) {
+        if (!"DELETE".equals(event)) load(meta, entity);
         markAnnounced(meta, event, entity);
         afterCommit(() -> {
             webhookDispatcher.dispatch(meta, event, entity);
             broadcastEvent(meta, event, entity);
         });
+    }
+
+    /** The answer, the webhooks and the events read the record after the commit: too late to load its lists. */
+    private static void load(EntityMetadata meta, Object entity) {
+        EntityFields.values(meta.visibleFields(), entity);
+    }
+
+    /** Same, while the lists are still in the database. */
+    private void loadBeforeDelete(EntityMetadata meta, Object entity) {
+        if (meta.webhookEnabled() || eventBroadcaster != null && meta.websocketEnabled()) load(meta, entity);
     }
 
     /** Outside listeners must never hear about a change that is then rolled back. */
@@ -652,6 +663,7 @@ public class GenericCrudService {
 
         HttpServletRequest request = getCurrentRequest();
         runHooks(FlashBeforeDelete.class, instance, request);
+        loadBeforeDelete(meta, instance);
 
         if (meta.softDelete()) {
             Object realId = extractPrimaryKey(meta, instance);
@@ -688,6 +700,7 @@ public class GenericCrudService {
         if (restored) {
             auditService.logRestore(meta, instance, softDeleteHandler.attributeName(), deletedAt);
             updateCounters(meta, instance, true);
+            load(meta, instance);
             markAnnounced(meta, "RESTORE", instance);
             afterCommit(() -> broadcastEvent(meta, "RESTORE", instance));
         }
@@ -747,6 +760,7 @@ public class GenericCrudService {
     @Transactional
     public boolean delete(EntityMetadata meta, FlashWriteOperations<Object, Object> service, Object id) {
         Object target = read(meta, service, id).orElse(null);
+        if (target != null) loadBeforeDelete(meta, target);
         Set<String> events = new HashSet<>();
         boolean deleted = collecting(events, () -> service.delete(id));
         if (!deleted) return false;
@@ -769,6 +783,7 @@ public class GenericCrudService {
         boolean restored = collecting(events, () -> service.restore(id));
         if (!restored || target == null || events.contains(announcement(meta, "RESTORE", target))) return restored;
         auditService.logRestore(meta, target, softDeleteHandler.attributeName(), deletedAt);
+        load(meta, target);
         afterCommit(() -> broadcastEvent(meta, "RESTORE", target));
         return true;
     }
@@ -1090,13 +1105,7 @@ public class GenericCrudService {
     }
 
     private Map<String, Object> snapshot(EntityMetadata meta, Object entity) {
-        Map<String, Object> snap = new HashMap<>();
-        for (FieldMetadata f : meta.visibleFields()) {
-            try {
-                snap.put(f.name(), EntityFields.read(f.javaField(), entity));
-            } catch (IllegalAccessException ignored) {}
-        }
-        return snap;
+        return EntityFields.values(meta.visibleFields(), entity);
     }
 
     private Map<String, Object> serialize(EntityMetadata meta, Object entity) {
