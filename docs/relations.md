@@ -366,6 +366,8 @@ SELECT * FROM categories WHERE id IN (?, ?, ...)          -- all their categorie
 
 Each other relation, collections included, costs one more query. Past 100 records, it is one per 100 records.
 
+A lazy list of plain values (`@ElementCollection`) costs the same, with or without `expand`. Leave it out with `fields` when you do not need it.
+
 The answers and the number of queries are the same with `spring.jpa.open-in-view=false`.
 
 You can change these numbers. When `hibernate.default_batch_fetch_size` or `@BatchSize` is set, FlashAPI keeps your value:
