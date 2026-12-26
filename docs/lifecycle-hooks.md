@@ -356,6 +356,6 @@ public void log(Object entity, HttpServletRequest request) {
 
 ## See Also
 
-- [Webhooks](../README.md#webhooks) - HTTP callbacks for external systems
-- [Audit Logging](../README.md#audit-logging) - Built-in change tracking
-- [Multi-Tenancy](../README.md#multi-tenancy) - Request-scoped tenant isolation
+- [Webhooks](webhooks.md) - HTTP callbacks for external systems
+- [Audit Logging](audit.md) - Built-in change tracking
+- [Multi-Tenancy](multi-tenancy.md) - Request-scoped tenant isolation
