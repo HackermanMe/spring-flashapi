@@ -191,7 +191,7 @@ Just your domain model with production-grade features built-in.
 <dependency>
     <groupId>io.github.hackermanme</groupId>
     <artifactId>spring-flashapi</artifactId>
-    <version>6.0.1</version> <!-- x-release-please-version -->
+    <version>6.0.2</version> <!-- x-release-please-version -->
 </dependency>
 ```
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.0.2](https://github.com/HackermanMe/spring-flashapi/compare/v6.0.1...v6.0.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* do not retry a webhook that cannot be built ([#60](https://github.com/HackermanMe/spring-flashapi/issues/60)) ([b82f220](https://github.com/HackermanMe/spring-flashapi/commit/b82f220203ea3da3db512d005e5af8ba4d96f296))
+
 ## [6.0.1](https://github.com/HackermanMe/spring-flashapi/compare/v6.0.0...v6.0.1) (2026-12-26)
 
 
