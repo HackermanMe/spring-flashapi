@@ -1,5 +1,22 @@
 # Changelog
 
+## [6.0.1](https://github.com/HackermanMe/spring-flashapi/compare/v6.0.0...v6.0.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* check a lazy owner when open-in-view is off ([1e99b2a](https://github.com/HackermanMe/spring-flashapi/commit/1e99b2ac826e2f66bd079bb2e4fa940b87671c79))
+* expand lazy relations when open-in-view is off ([b320239](https://github.com/HackermanMe/spring-flashapi/commit/b3202394905a027827045e4dcdef48dcb2090cf6))
+* expand lazy relations when open-in-view is off ([f75ce36](https://github.com/HackermanMe/spring-flashapi/commit/f75ce36126c99056f42a069d0dca2a329704dc45))
+* load the lists of a record before its session closes ([8a5f19f](https://github.com/HackermanMe/spring-flashapi/commit/8a5f19f6ef5c6231dc649c477112ca5e54f914f6))
+* load the lists of a record before its session closes ([ee02399](https://github.com/HackermanMe/spring-flashapi/commit/ee0239972c82585b6fc343a9d9c5aeba643cb578))
+
+
+### Documentation
+
+* put the last guides in English and mend the links between them ([85b330c](https://github.com/HackermanMe/spring-flashapi/commit/85b330ca77b47414a0f495a1781ded3734592be8))
+* put the last guides in English and mend the links between them ([fb959af](https://github.com/HackermanMe/spring-flashapi/commit/fb959af64b3defd51d58b397f8050491ab5756b4))
+
 ## [6.0.0](https://github.com/HackermanMe/spring-flashapi/compare/v5.0.0...v6.0.0) (2026-12-24)
 
 
