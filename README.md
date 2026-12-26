@@ -148,21 +148,7 @@ Just your domain model with production-grade features built-in.
 
 ---
 
-## Quick Start
-
-### 1. Add the dependency
-
-```xml
-<dependency>
-    <groupId>io.github.hackermanme</groupId>
-    <artifactId>spring-flashapi</artifactId>
-    <version>6.0.0</version> <!-- x-release-please-version -->
-</dependency>
-```
-
-### 2. Enable FlashAPI & annotate your entities
-
-Get a complete production-ready API instantly:
+## What You Get
 
 - **Zero boilerplate** - annotate your entity, get a full CRUD API
 - **Progressive disclosure** - FlashAPI recedes as you define your own services or controllers
