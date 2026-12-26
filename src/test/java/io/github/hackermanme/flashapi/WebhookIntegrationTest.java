@@ -1,5 +1,8 @@
 package io.github.hackermanme.flashapi;
 
+import io.github.hackermanme.flashapi.dashboard.MetricsCollector;
+import io.github.hackermanme.flashapi.entity.WebhookItem;
+import io.github.hackermanme.flashapi.service.GenericCrudService;
 import io.github.hackermanme.flashapi.webhook.WebhookDispatcher;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -41,6 +44,9 @@ class WebhookIntegrationTest {
 
     @Autowired
     private WebhookDispatcher webhookDispatcher;
+
+    @Autowired
+    private GenericCrudService crudService;
 
     @Test
     @Order(1)
@@ -95,5 +101,19 @@ class WebhookIntegrationTest {
                 .andExpect(status().isOk());
 
         verifyNoInteractions(webhookDispatcher);
+    }
+
+    /** A second attempt would fail the same way. */
+    @Test
+    @Order(5)
+    void anAddressThatCannotBeReadIsNotTriedAgain() {
+        MetricsCollector metrics = mock(MetricsCollector.class);
+        WebhookDispatcher dispatcher = new WebhookDispatcher(java.util.List.of("http://bad host/"), 2, 5);
+        dispatcher.setMetricsCollector(metrics);
+
+        dispatcher.dispatch(crudService.metadata(WebhookItem.class), "CREATE", new WebhookItem());
+
+        verify(metrics, timeout(10_000)).recordWebhookFailed();
+        verify(metrics, never()).recordWebhookRetry();
     }
 }
